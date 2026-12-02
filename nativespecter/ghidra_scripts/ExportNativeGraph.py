@@ -1,50 +1,51 @@
-# Run by Ghidra's analyzeHeadless. Compatible with Ghidra's bundled Jython.
-# Exports recovered functions and direct call references as JSON.
+# Ghidra post-script. Exports recovered functions and direct call references.
+# Invoke with: -postScript ExportNativeGraph.py /absolute/path/output.json
 import json
-from ghidra.program.model.symbol import RefType
+from ghidra.program.model.address import AddressSet
 
-out_path = getScriptArgs()[0]
-fm = currentProgram.getFunctionManager()
+args = getScriptArgs()
+if len(args) < 1:
+    raise Exception("Output JSON path argument required")
+out_path = args[0]
+
+function_manager = currentProgram.getFunctionManager()
 listing = currentProgram.getListing()
-refs = currentProgram.getReferenceManager()
+reference_manager = currentProgram.getReferenceManager()
 
 functions = []
 edges = []
-function_by_entry = {}
+for function in function_manager.getFunctions(True):
+    functions.append({
+        "name": function.getName(),
+        "entry": str(function.getEntryPoint()),
+        "body_start": str(function.getBody().getMinAddress()),
+        "body_end": str(function.getBody().getMaxAddress()),
+        "is_external": bool(function.isExternal()),
+        "signature": str(function.getSignature())
+    })
 
-for fn in fm.getFunctions(True):
-    entry = fn.getEntryPoint()
-    name = fn.getName()
-    record = {
-        "name": name,
-        "entry": str(entry),
-        "body_start": str(fn.getBody().getMinAddress()),
-        "body_end": str(fn.getBody().getMaxAddress()),
-        "is_external": bool(fn.isExternal()),
-        "signature": str(fn.getSignature())
-    }
-    functions.append(record)
-    function_by_entry[str(entry)] = name
-
-for fn in fm.getFunctions(True):
-    caller = fn.getName()
-    body = fn.getBody()
-    for addr in listing.getInstructionAddresses(body, True):
-        ins = listing.getInstructionAt(addr)
-        if ins is None:
-            continue
-        for ref in refs.getReferencesFrom(addr):
-            if ref.getReferenceType().isCall():
-                target_fn = fm.getFunctionAt(ref.getToAddress())
-                if target_fn is None:
-                    target_fn = fm.getFunctionContaining(ref.getToAddress())
-                if target_fn is not None:
-                    edges.append({
-                        "caller": caller,
-                        "callee": target_fn.getName(),
-                        "site": str(addr),
-                        "target": str(ref.getToAddress())
-                    })
+for function in function_manager.getFunctions(True):
+    if function.isExternal():
+        continue
+    body = function.getBody()
+    instructions = listing.getInstructions(body, True)
+    while instructions.hasNext():
+        instruction = instructions.next()
+        address = instruction.getAddress()
+        refs = reference_manager.getReferencesFrom(address)
+        for ref in refs:
+            if not ref.getReferenceType().isCall():
+                continue
+            target = function_manager.getFunctionAt(ref.getToAddress())
+            if target is None:
+                target = function_manager.getFunctionContaining(ref.getToAddress())
+            if target is not None:
+                edges.append({
+                    "caller": function.getName(),
+                    "callee": target.getName(),
+                    "site": str(address),
+                    "target": str(ref.getToAddress())
+                })
 
 result = {
     "program": currentProgram.getName(),
@@ -53,5 +54,5 @@ result = {
     "functions": functions,
     "edges": edges
 }
-with open(out_path, "w") as f:
-    json.dump(result, f, indent=2)
+with open(out_path, "w") as output:
+    json.dump(result, output, indent=2)

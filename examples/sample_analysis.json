@@ -1,0 +1,89 @@
+{
+  "schema_version": "0.2",
+  "input": "examples/libsample.so",
+  "elf": {
+    "format": "ELF",
+    "architecture": "aarch64",
+    "bits": 64,
+    "imports": [
+      "read",
+      "send"
+    ],
+    "exports": [],
+    "needed_libraries": [
+      "libc.so"
+    ]
+  },
+  "backend": "example_fixture",
+  "functions": [
+    {
+      "name": "capture_buffer",
+      "entry": "00101000",
+      "signature": "void capture_buffer(void)"
+    },
+    {
+      "name": "send_payload",
+      "entry": "00101100",
+      "signature": "void send_payload(char *, int)"
+    },
+    {
+      "name": "read",
+      "entry": "EXTERNAL",
+      "is_external": true
+    },
+    {
+      "name": "send",
+      "entry": "EXTERNAL",
+      "is_external": true
+    }
+  ],
+  "edges": [
+    {
+      "caller": "capture_buffer",
+      "callee": "read",
+      "site": "00101020"
+    },
+    {
+      "caller": "capture_buffer",
+      "callee": "send_payload",
+      "site": "00101040"
+    },
+    {
+      "caller": "send_payload",
+      "callee": "send",
+      "site": "00101120"
+    }
+  ],
+  "findings": [
+    {
+      "kind": "source",
+      "symbol": "read",
+      "api": "read",
+      "category": "generic_input",
+      "confidence": "low",
+      "context_required": true
+    },
+    {
+      "kind": "sink",
+      "symbol": "send",
+      "api": "send",
+      "category": "network_output",
+      "confidence": "medium",
+      "context_required": true
+    }
+  ],
+  "candidate_paths": [
+    {
+      "nodes": [
+        "read",
+        "send_payload",
+        "send"
+      ],
+      "classification": "candidate_call_path",
+      "data_flow_proven": false
+    }
+  ],
+  "limitations": [
+    "Fixture only; not a real binary analysis."
+  ]
+}

@@ -1,31 +1,34 @@
 [
   {
+    "api": "read",
+    "aliases": [
+      "read",
+      "pread",
+      "pread64",
+      "readv",
+      "preadv",
+      "fread"
+    ],
+    "library": "bionic_libc",
+    "category": "generic_input",
+    "description": "Reads bytes from a file descriptor or stream; device/network/file context must be resolved",
+    "taint_parameter": "buf",
+    "confidence": "low",
+    "context_required": true
+  },
+  {
     "api": "recv",
     "aliases": [
       "recv",
       "recvfrom",
-      "recvmsg"
+      "recvmsg",
+      "recvmmsg"
     ],
     "library": "bionic_libc",
     "category": "network_input",
     "description": "Receives bytes from a socket",
     "taint_parameter": "buf",
     "confidence": "medium",
-    "context_required": true
-  },
-  {
-    "api": "read",
-    "aliases": [
-      "read",
-      "pread",
-      "pread64",
-      "fread"
-    ],
-    "library": "bionic_libc",
-    "category": "generic_input",
-    "description": "Reads bytes from a file descriptor or stream",
-    "taint_parameter": "buf",
-    "confidence": "low",
     "context_required": true
   },
   {
@@ -37,9 +40,46 @@
     ],
     "library": "bionic_libc",
     "category": "stream_input",
-    "description": "Reads data from a stream",
+    "description": "Reads bytes from a stream",
     "taint_parameter": "buffer",
     "confidence": "low",
+    "context_required": true
+  },
+  {
+    "api": "AImage_getPlaneData",
+    "aliases": [
+      "AImage_getPlaneData"
+    ],
+    "library": "android_ndk",
+    "category": "camera_image_input",
+    "description": "Returns image plane data from an AImage",
+    "taint_parameter": "data",
+    "confidence": "high",
+    "context_required": true
+  },
+  {
+    "api": "AImageReader_acquireNextImage",
+    "aliases": [
+      "AImageReader_acquireNextImage",
+      "AImageReader_acquireLatestImage"
+    ],
+    "library": "android_ndk",
+    "category": "camera_image_input",
+    "description": "Acquires an image from an AImageReader",
+    "taint_parameter": "image",
+    "confidence": "high",
+    "context_required": false
+  },
+  {
+    "api": "AAudioStream_read",
+    "aliases": [
+      "AAudioStream_read"
+    ],
+    "library": "android_ndk",
+    "category": "audio_input",
+    "description": "Reads frames from an AAudio stream; input direction must be verified",
+    "taint_parameter": "audio_data",
+    "confidence": "high",
     "context_required": true
   },
   {
@@ -55,42 +95,6 @@
     "context_required": false
   },
   {
-    "api": "AAudioStream_read",
-    "aliases": [
-      "AAudioStream_read"
-    ],
-    "library": "android_ndk",
-    "category": "audio_input",
-    "description": "Reads audio frames from an AAudio input stream",
-    "taint_parameter": "audio_data",
-    "confidence": "high",
-    "context_required": true
-  },
-  {
-    "api": "AImage_getPlaneData",
-    "aliases": [
-      "AImage_getPlaneData"
-    ],
-    "library": "android_ndk",
-    "category": "camera_image_input",
-    "description": "Obtains image plane data from an AImage",
-    "taint_parameter": "data",
-    "confidence": "high",
-    "context_required": true
-  },
-  {
-    "api": "AMediaCodec_dequeueOutputBuffer",
-    "aliases": [
-      "AMediaCodec_dequeueOutputBuffer"
-    ],
-    "library": "android_ndk",
-    "category": "media_output_buffer",
-    "description": "Dequeues a decoded media output buffer; context determines sensitivity",
-    "taint_parameter": "buffer",
-    "confidence": "low",
-    "context_required": true
-  },
-  {
     "api": "__system_property_get",
     "aliases": [
       "__system_property_get"
@@ -100,6 +104,31 @@
     "description": "Reads an Android system property",
     "taint_parameter": "value",
     "confidence": "low",
+    "context_required": true
+  },
+  {
+    "api": "getenv",
+    "aliases": [
+      "getenv",
+      "secure_getenv"
+    ],
+    "library": "bionic_libc",
+    "category": "environment_input",
+    "description": "Reads process environment values",
+    "taint_parameter": "return_value",
+    "confidence": "low",
+    "context_required": true
+  },
+  {
+    "api": "recvmsg",
+    "aliases": [
+      "recvmsg"
+    ],
+    "library": "bionic_libc",
+    "category": "ipc_or_network_input",
+    "description": "Receives data and ancillary data from socket or IPC endpoint",
+    "taint_parameter": "msg",
+    "confidence": "medium",
     "context_required": true
   }
 ]

@@ -1,43 +1,53 @@
-import os
+from pathlib import Path
+
+MACHINE_MAP = {
+    "EM_ARM": "arm",
+    "EM_AARCH64": "aarch64",
+    "EM_386": "x86",
+    "EM_X86_64": "x86_64",
+}
 
 def inspect_elf(path):
-    result = {"path": os.path.abspath(path), "format": "unknown", "architecture": None,
-              "bits": None, "endianness": None, "imports": [], "exports": [], "needed_libraries": []}
+    path = Path(path)
+    result = {
+        "path": str(path.resolve()), "format": "unknown", "architecture": None,
+        "bits": None, "endianness": None, "machine": None, "elf_type": None,
+        "imports": [], "exports": [], "needed_libraries": [], "error": None
+    }
     try:
         from elftools.elf.elffile import ELFFile
     except ImportError:
-        result["error"] = "pyelftools not installed; run pip install '.[elf]'"
+        result["error"] = "pyelftools is not installed; run: pip install '.[elf]'"
         return result
+
     try:
-        with open(path, "rb") as f:
-            elf = ELFFile(f)
+        with path.open("rb") as stream:
+            elf = ELFFile(stream)
+            machine = str(elf.header["e_machine"])
             result.update({
                 "format": "ELF",
+                "architecture": MACHINE_MAP.get(machine, machine),
+                "machine": machine,
                 "bits": elf.elfclass,
                 "endianness": "little" if elf.little_endian else "big",
-                "machine": elf.header["e_machine"],
-                "elf_type": str(elf.header["e_type"])
+                "elf_type": str(elf.header["e_type"]),
             })
-            machine_map = {"EM_AARCH64":"aarch64", "EM_ARM":"arm", "EM_X86_64":"x86_64", "EM_386":"x86"}
-            result["architecture"] = machine_map.get(str(elf.header["e_machine"]), str(elf.header["e_machine"]))
             for section in elf.iter_sections():
                 if section.name == ".dynsym":
-                    for sym in section.iter_symbols():
-                        name = sym.name
+                    for symbol in section.iter_symbols():
+                        name = symbol.name
                         if not name:
                             continue
-                        shndx = sym.entry["st_shndx"]
-                        if shndx == "SHN_UNDEF":
+                        if symbol.entry["st_shndx"] == "SHN_UNDEF":
                             result["imports"].append(name)
-                        elif sym.entry["st_info"]["bind"] in ("STB_GLOBAL", "STB_WEAK"):
+                        elif symbol.entry["st_info"]["bind"] in ("STB_GLOBAL", "STB_WEAK"):
                             result["exports"].append(name)
-                if section.name == ".dynamic":
+                elif section.name == ".dynamic":
                     for tag in section.iter_tags():
                         if tag.entry.d_tag == "DT_NEEDED":
                             result["needed_libraries"].append(tag.needed)
-            result["imports"] = sorted(set(result["imports"]))
-            result["exports"] = sorted(set(result["exports"]))
-            result["needed_libraries"] = sorted(set(result["needed_libraries"]))
+            for key in ("imports", "exports", "needed_libraries"):
+                result[key] = sorted(set(result[key]))
     except Exception as exc:
-        result["error"] = str(exc)
+        result["error"] = f"{type(exc).__name__}: {exc}"
     return result

@@ -1,69 +1,100 @@
-import argparse, json, os, sys, zipfile
+import argparse
+import json
 from pathlib import Path
+from . import __version__
 from .elf import inspect_elf
-from .analysis import analyze_binary, extract_native_libraries
-from .visualize import load_result, export_graph
-from .inventory import load_inventory
+from .apk import extract_native_libraries
+from .analyzer import analyze_library
+from .exporters import write_dot, write_html, write_json
 
 def main():
-    parser = argparse.ArgumentParser(prog="nativespecter", description="Native Android ELF source-sink analyzer")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(prog="nativespecter", description="Native-only Android ELF analysis")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True)
 
-    p_inspect = sub.add_parser("inspect", help="Inspect ELF metadata and symbols")
-    p_inspect.add_argument("binary")
+    p = commands.add_parser("inspect", help="Inspect ELF metadata and dynamic symbols")
+    p.add_argument("elf")
 
-    p_analyze = sub.add_parser("analyze", help="Analyze an ELF .so or extract/analyze APK native libraries")
-    p_analyze.add_argument("input")
-    p_analyze.add_argument("--out", default="nativespecter-output")
-    p_analyze.add_argument("--no-ghidra", action="store_true")
+    p = commands.add_parser("analyze", help="Analyze a .so or extract/analyze native libraries from APK")
+    p.add_argument("input")
+    p.add_argument("--out", default="nativespecter-results")
+    p.add_argument("--no-ghidra", action="store_true")
 
-    p_ss = sub.add_parser("sources-sinks", help="Show source/sink findings from analysis JSON")
-    p_ss.add_argument("analysis_json")
+    p = commands.add_parser("sources-sinks", help="List source/sink symbol matches")
+    p.add_argument("analysis_json")
 
-    p_paths = sub.add_parser("paths", help="Show candidate source-to-sink call paths")
-    p_paths.add_argument("analysis_json")
+    p = commands.add_parser("paths", help="List candidate source-to-sink call paths")
+    p.add_argument("analysis_json")
+    p.add_argument("--max-paths", type=int, default=500)
+    p.add_argument("--cutoff", type=int, default=12)
 
-    p_graph = sub.add_parser("graph", help="Export function call graph")
-    p_graph.add_argument("analysis_json")
-    p_graph.add_argument("--format", choices=["html", "dot"], default="html")
-    p_graph.add_argument("--out", default="callgraph.html")
+    p = commands.add_parser("graph", help="Export call graph as HTML or DOT")
+    p.add_argument("analysis_json")
+    p.add_argument("--format", choices=["html", "dot"], default="html")
+    p.add_argument("--out", default="callgraph.html")
 
-    p_export = sub.add_parser("export", help="Export analysis JSON or DOT")
-    p_export.add_argument("analysis_json")
-    p_export.add_argument("--format", choices=["json", "dot"], default="json")
-    p_export.add_argument("--out", default="analysis-export.json")
+    p = commands.add_parser("export", help="Export normalized analysis JSON or DOT")
+    p.add_argument("analysis_json")
+    p.add_argument("--format", choices=["json", "dot"], default="json")
+    p.add_argument("--out", default="analysis-export.json")
+
+    p = commands.add_parser("inventory", help="Display built-in source/sink inventory")
+    p.add_argument("--kind", choices=["sources", "sinks", "all"], default="all")
 
     args = parser.parse_args()
 
     if args.command == "inspect":
-        print(json.dumps(inspect_elf(args.binary), indent=2))
-    elif args.command == "analyze":
-        inp = Path(args.input)
-        binaries = extract_native_libraries(str(inp), args.out) if inp.suffix.lower() == ".apk" else [str(inp)]
-        if not binaries:
-            print("No lib/<abi>/*.so libraries found in APK.", file=sys.stderr); sys.exit(2)
-        for binary in binaries:
-            subdir = Path(args.out) / Path(binary).parent.name / Path(binary).stem
-            result, out = analyze_binary(binary, subdir, not args.no_ghidra)
-            print("Analyzed:", binary)
-            print("JSON:", out)
-            print("Functions:", len(result["functions"]), "Edges:", len(result["edges"]), "Findings:", len(result["findings"]))
-    elif args.command == "sources-sinks":
-        r = load_result(args.analysis_json)
-        print(json.dumps(r.get("findings", []), indent=2))
-    elif args.command == "paths":
-        r = load_result(args.analysis_json)
-        print(json.dumps(r.get("candidate_paths", []), indent=2))
-    elif args.command == "graph":
-        export_graph(load_result(args.analysis_json), args.format, args.out)
-        print("Graph exported:", args.out)
-    elif args.command == "export":
-        r = load_result(args.analysis_json)
-        if args.format == "json":
-            with open(args.out, "w", encoding="utf-8") as f: json.dump(r, f, indent=2)
+        print(json.dumps(inspect_elf(args.elf), indent=2))
+        return
+
+    if args.command == "analyze":
+        input_path = Path(args.input)
+        out_dir = Path(args.out)
+        if input_path.suffix.lower() == ".apk":
+            libraries = extract_native_libraries(input_path, out_dir)
+            if not libraries:
+                parser.error("No lib/<abi>/*.so entries found in APK")
         else:
-            export_graph(r, "dot", args.out)
-        print("Exported:", args.out)
+            libraries = [str(input_path)]
+        for library in libraries:
+            result_dir = out_dir / Path(library).parent.name / Path(library).stem
+            result, result_path = analyze_library(library, result_dir, not args.no_ghidra)
+            stats = result["statistics"]
+            print(f"[+] {library}")
+            print(f"    JSON: {result_path}")
+            print(f"    Functions={stats['function_count']} Edges={stats['edge_count']} "
+                  f"Sources={stats['source_count']} Sinks={stats['sink_count']} "
+                  f"CandidatePaths={stats['candidate_path_count']}")
+        return
+
+    with open(args.analysis_json if hasattr(args, "analysis_json") else "", encoding="utf-8") as stream:
+        result = json.load(stream)
+
+    if args.command == "sources-sinks":
+        print(json.dumps(result.get("findings", []), indent=2))
+    elif args.command == "paths":
+        paths = result.get("candidate_paths", [])[:args.max_paths]
+        print(json.dumps(paths, indent=2))
+    elif args.command == "graph":
+        if args.format == "html":
+            write_html(result, args.out)
+        else:
+            write_dot(result, args.out)
+        print(f"[+] Graph exported: {args.out}")
+    elif args.command == "export":
+        if args.format == "json":
+            write_json(result, args.out)
+        else:
+            write_dot(result, args.out)
+        print(f"[+] Exported: {args.out}")
+    elif args.command == "inventory":
+        from .inventory import load_inventory
+        data = {}
+        if args.kind in ("sources", "all"):
+            data["sources"] = load_inventory("sources")
+        if args.kind in ("sinks", "all"):
+            data["sinks"] = load_inventory("sinks")
+        print(json.dumps(data, indent=2))
 
 if __name__ == "__main__":
     main()

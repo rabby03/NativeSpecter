@@ -1,38 +1,46 @@
 import json
 from pathlib import Path
 
-DATA = Path(__file__).parent / "data"
+DATA_DIR = Path(__file__).resolve().parent / "data"
 
 def load_inventory(kind):
-    path = DATA / (kind + ".json")
-    with path.open(encoding="utf-8") as f:
-        return json.load(f)
+    if kind not in ("sources", "sinks"):
+        raise ValueError("kind must be 'sources' or 'sinks'")
+    with (DATA_DIR / f"{kind}.json").open(encoding="utf-8") as stream:
+        return json.load(stream)
 
-def match_name(name, inventory):
-    # Exact symbol matching after removing common ELF symbol version suffixes.
-    clean = name.split("@", 1)[0]
-    matches = []
+def normalize_symbol(name):
+    # Strip ELF symbol version suffix (e.g. foo@@LIBC).
+    return name.split("@", 1)[0]
+
+def match_symbol(name, inventory):
+    clean = normalize_symbol(name)
+    hits = []
     for item in inventory:
-        names = [item["api"]] + item.get("aliases", [])
-        if clean in names:
-            matches.append(item)
-    return matches
+        aliases = set(item.get("aliases", [])) | {item["api"]}
+        if clean in aliases:
+            hits.append(item)
+    return hits
 
-def detect_findings(functions, imports):
-    sources, sinks = load_inventory("sources"), load_inventory("sinks")
+def detect_findings(functions, imports, exports=None):
+    sources = load_inventory("sources")
+    sinks = load_inventory("sinks")
+    symbols = set(imports or []) | set(exports or [])
+    symbols.update(fn.get("name", "") for fn in (functions or []))
     findings = []
-    candidates = set(imports or [])
-    for fn in functions or []:
-        candidates.add(fn.get("name", ""))
-    for name in sorted(x for x in candidates if x):
+    for symbol in sorted(s for s in symbols if s):
         for kind, inventory in (("source", sources), ("sink", sinks)):
-            for item in match_name(name, inventory):
+            for item in match_symbol(symbol, inventory):
                 findings.append({
-                    "kind": kind, "symbol": name, "api": item["api"],
-                    "category": item["category"], "library": item["library"],
+                    "kind": kind,
+                    "symbol": symbol,
+                    "api": item["api"],
+                    "library": item["library"],
+                    "category": item["category"],
                     "description": item["description"],
-                    "confidence": item["confidence"],
-                    "context_required": item["context_required"],
-                    "evidence": "symbol_or_function_name_match"
+                    "taint_parameter": item.get("taint_parameter"),
+                    "confidence": item.get("confidence", "low"),
+                    "context_required": item.get("context_required", True),
+                    "evidence": "symbol_or_function_name_match",
                 })
     return findings

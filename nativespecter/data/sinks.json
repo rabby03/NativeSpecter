@@ -4,7 +4,8 @@
     "aliases": [
       "send",
       "sendto",
-      "sendmsg"
+      "sendmsg",
+      "sendmmsg"
     ],
     "library": "bionic_libc",
     "category": "network_output",
@@ -18,11 +19,12 @@
     "aliases": [
       "SSL_write",
       "SSL_write_ex",
-      "BIO_write"
+      "BIO_write",
+      "SSL_write_early_data"
     ],
     "library": "openssl",
     "category": "encrypted_network_output",
-    "description": "Writes bytes to a TLS/BIO stream",
+    "description": "Writes bytes to a TLS or BIO stream",
     "taint_parameter": "buf",
     "confidence": "high",
     "context_required": true
@@ -33,7 +35,7 @@
       "curl_easy_perform"
     ],
     "library": "libcurl",
-    "category": "http_request",
+    "category": "http_transfer",
     "description": "Executes a configured libcurl transfer",
     "taint_parameter": "configured_transfer",
     "confidence": "medium",
@@ -45,12 +47,14 @@
       "write",
       "pwrite",
       "pwrite64",
+      "writev",
+      "pwritev",
       "fwrite",
       "fputs"
     ],
     "library": "bionic_libc",
     "category": "generic_output",
-    "description": "Writes bytes to a file descriptor or stream",
+    "description": "Writes bytes to a file descriptor or stream; destination must be resolved",
     "taint_parameter": "buf",
     "confidence": "low",
     "context_required": true
@@ -62,8 +66,11 @@
       "popen",
       "execve",
       "execv",
+      "execvp",
       "execl",
-      "posix_spawn"
+      "execlp",
+      "posix_spawn",
+      "posix_spawnp"
     ],
     "library": "bionic_libc",
     "category": "process_execution",
@@ -81,7 +88,7 @@
     ],
     "library": "liblog",
     "category": "logging",
-    "description": "Writes data to Android logging",
+    "description": "Writes a message to Android logging",
     "taint_parameter": "message",
     "confidence": "medium",
     "context_required": true
@@ -93,7 +100,7 @@
     ],
     "library": "bionic_libc",
     "category": "device_control_or_data_exchange",
-    "description": "Performs device-specific control or data exchange",
+    "description": "Performs device-specific control or data exchange; direction depends on request",
     "taint_parameter": "argp",
     "confidence": "low",
     "context_required": true
@@ -107,6 +114,19 @@
     "category": "process_inspection_or_control",
     "description": "Inspects or controls another process",
     "taint_parameter": "data",
+    "confidence": "medium",
+    "context_required": true
+  },
+  {
+    "api": "dlopen",
+    "aliases": [
+      "dlopen",
+      "android_dlopen_ext"
+    ],
+    "library": "dynamic_linker",
+    "category": "dynamic_code_loading",
+    "description": "Loads a shared object at runtime",
+    "taint_parameter": "filename",
     "confidence": "medium",
     "context_required": true
   }
