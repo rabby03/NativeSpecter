@@ -83,3 +83,4 @@ Edit `nativespecter/data/sources.json` and `nativespecter/data/sinks.json`. Each
 
 Do not interpret a symbol match as proof of maliciousness. Validate the resource descriptor, arguments, call context, and data flow.
 # NativeSpencer
+# NativeSpecter
