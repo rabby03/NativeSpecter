@@ -1,0 +1,105 @@
+[
+  {
+    "api": "recv",
+    "aliases": [
+      "recv",
+      "recvfrom",
+      "recvmsg"
+    ],
+    "library": "bionic_libc",
+    "category": "network_input",
+    "description": "Receives bytes from a socket",
+    "taint_parameter": "buf",
+    "confidence": "medium",
+    "context_required": true
+  },
+  {
+    "api": "read",
+    "aliases": [
+      "read",
+      "pread",
+      "pread64",
+      "fread"
+    ],
+    "library": "bionic_libc",
+    "category": "generic_input",
+    "description": "Reads bytes from a file descriptor or stream",
+    "taint_parameter": "buf",
+    "confidence": "low",
+    "context_required": true
+  },
+  {
+    "api": "fgets",
+    "aliases": [
+      "fgets",
+      "getline",
+      "getdelim"
+    ],
+    "library": "bionic_libc",
+    "category": "stream_input",
+    "description": "Reads data from a stream",
+    "taint_parameter": "buffer",
+    "confidence": "low",
+    "context_required": true
+  },
+  {
+    "api": "ASensorEventQueue_getEvents",
+    "aliases": [
+      "ASensorEventQueue_getEvents"
+    ],
+    "library": "android_ndk",
+    "category": "sensor_input",
+    "description": "Retrieves Android sensor events",
+    "taint_parameter": "events",
+    "confidence": "high",
+    "context_required": false
+  },
+  {
+    "api": "AAudioStream_read",
+    "aliases": [
+      "AAudioStream_read"
+    ],
+    "library": "android_ndk",
+    "category": "audio_input",
+    "description": "Reads audio frames from an AAudio input stream",
+    "taint_parameter": "audio_data",
+    "confidence": "high",
+    "context_required": true
+  },
+  {
+    "api": "AImage_getPlaneData",
+    "aliases": [
+      "AImage_getPlaneData"
+    ],
+    "library": "android_ndk",
+    "category": "camera_image_input",
+    "description": "Obtains image plane data from an AImage",
+    "taint_parameter": "data",
+    "confidence": "high",
+    "context_required": true
+  },
+  {
+    "api": "AMediaCodec_dequeueOutputBuffer",
+    "aliases": [
+      "AMediaCodec_dequeueOutputBuffer"
+    ],
+    "library": "android_ndk",
+    "category": "media_output_buffer",
+    "description": "Dequeues a decoded media output buffer; context determines sensitivity",
+    "taint_parameter": "buffer",
+    "confidence": "low",
+    "context_required": true
+  },
+  {
+    "api": "__system_property_get",
+    "aliases": [
+      "__system_property_get"
+    ],
+    "library": "bionic_libc",
+    "category": "system_property_input",
+    "description": "Reads an Android system property",
+    "taint_parameter": "value",
+    "confidence": "low",
+    "context_required": true
+  }
+]

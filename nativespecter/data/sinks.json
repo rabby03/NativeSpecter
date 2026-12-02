@@ -1,0 +1,113 @@
+[
+  {
+    "api": "send",
+    "aliases": [
+      "send",
+      "sendto",
+      "sendmsg"
+    ],
+    "library": "bionic_libc",
+    "category": "network_output",
+    "description": "Transmits bytes through a socket",
+    "taint_parameter": "buf",
+    "confidence": "medium",
+    "context_required": true
+  },
+  {
+    "api": "SSL_write",
+    "aliases": [
+      "SSL_write",
+      "SSL_write_ex",
+      "BIO_write"
+    ],
+    "library": "openssl",
+    "category": "encrypted_network_output",
+    "description": "Writes bytes to a TLS/BIO stream",
+    "taint_parameter": "buf",
+    "confidence": "high",
+    "context_required": true
+  },
+  {
+    "api": "curl_easy_perform",
+    "aliases": [
+      "curl_easy_perform"
+    ],
+    "library": "libcurl",
+    "category": "http_request",
+    "description": "Executes a configured libcurl transfer",
+    "taint_parameter": "configured_transfer",
+    "confidence": "medium",
+    "context_required": true
+  },
+  {
+    "api": "write",
+    "aliases": [
+      "write",
+      "pwrite",
+      "pwrite64",
+      "fwrite",
+      "fputs"
+    ],
+    "library": "bionic_libc",
+    "category": "generic_output",
+    "description": "Writes bytes to a file descriptor or stream",
+    "taint_parameter": "buf",
+    "confidence": "low",
+    "context_required": true
+  },
+  {
+    "api": "system",
+    "aliases": [
+      "system",
+      "popen",
+      "execve",
+      "execv",
+      "execl",
+      "posix_spawn"
+    ],
+    "library": "bionic_libc",
+    "category": "process_execution",
+    "description": "Starts or executes a process/command",
+    "taint_parameter": "command_or_argv",
+    "confidence": "high",
+    "context_required": false
+  },
+  {
+    "api": "__android_log_write",
+    "aliases": [
+      "__android_log_write",
+      "__android_log_print",
+      "__android_log_vprint"
+    ],
+    "library": "liblog",
+    "category": "logging",
+    "description": "Writes data to Android logging",
+    "taint_parameter": "message",
+    "confidence": "medium",
+    "context_required": true
+  },
+  {
+    "api": "ioctl",
+    "aliases": [
+      "ioctl"
+    ],
+    "library": "bionic_libc",
+    "category": "device_control_or_data_exchange",
+    "description": "Performs device-specific control or data exchange",
+    "taint_parameter": "argp",
+    "confidence": "low",
+    "context_required": true
+  },
+  {
+    "api": "ptrace",
+    "aliases": [
+      "ptrace"
+    ],
+    "library": "bionic_libc",
+    "category": "process_inspection_or_control",
+    "description": "Inspects or controls another process",
+    "taint_parameter": "data",
+    "confidence": "medium",
+    "context_required": true
+  }
+]

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nativespecter"
+version = "0.1.0"
+description = "Native Android ELF source-sink and call-graph analysis scaffold"
+requires-python = ">=3.9"
+dependencies = ["networkx>=3.0"]
+
+[project.optional-dependencies]
+elf = ["pyelftools>=0.30"]
+html = ["pyvis>=0.3.2"]
+all = ["pyelftools>=0.30", "pyvis>=0.3.2"]
+
+[project.scripts]
+nativespecter = "nativespecter.cli:main"
+
+[tool.setuptools.package-data]
+nativespecter = ["data/*.json", "ghidra_scripts/*.py"]
