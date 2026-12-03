@@ -35,6 +35,7 @@ def detect_findings(functions, imports, exports=None):
                     "kind": kind,
                     "symbol": symbol,
                     "api": item["api"],
+                    "api_type": item.get("api_type", "native_or_legacy"),
                     "library": item["library"],
                     "category": item["category"],
                     "description": item["description"],
