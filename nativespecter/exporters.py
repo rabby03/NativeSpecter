@@ -13,7 +13,7 @@ def _graph_for_result(result):
     graph = nx.DiGraph()
     sources, sinks = set(), set()
     for path in result.get("paths", []):
-        nodes = path.get("nodes", [])
+        nodes = path.get("nodes", []) or path.get("route", {}).get("steps", [])
         source = path.get("source", {}).get("symbol")
         sink = path.get("sink", {}).get("symbol")
         if source:

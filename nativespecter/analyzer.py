@@ -4,11 +4,13 @@ from .elf import inspect_elf
 from .ghidra import run_ghidra
 from .inventory import detect_findings
 from .graph import build_call_graph, candidate_source_sink_paths, minimal_source_sink_paths
+from .evidence import compact_suspicious_path, enrich_paths, label_template
 from .apk import extract_native_libraries
 from .exporters import write_dot, write_html
 from .dex import analyze_dex
 
-def analyze_library(binary_path, output_dir, use_ghidra=True):
+def analyze_library(binary_path, output_dir, use_ghidra=True, sample_label=None,
+                    sample_class=None, sample_family=None):
     binary_path = Path(binary_path).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -25,7 +27,7 @@ def analyze_library(binary_path, output_dir, use_ghidra=True):
     edges = ghidra_data.get("edges", []) if ghidra_data else []
     findings = detect_findings(functions, elf.get("imports", []), elf.get("exports", []))
     graph = build_call_graph(functions, edges)
-    paths = candidate_source_sink_paths(graph, findings)
+    paths = minimal_source_sink_paths(candidate_source_sink_paths(graph, findings))
 
     result = {
         "schema_version": "0.2",
@@ -33,6 +35,9 @@ def analyze_library(binary_path, output_dir, use_ghidra=True):
         "elf": elf,
         "backend": "ghidra" if ghidra_data else "elf_symbols_only",
         "ghidra_error": ghidra_error,
+        "sample_label": sample_label,
+        "sample_class": sample_class,
+        "sample_family": sample_family,
         "functions": functions,
         "edges": edges,
         "findings": findings,
@@ -57,7 +62,8 @@ def analyze_library(binary_path, output_dir, use_ghidra=True):
     return result, result_path
 
 
-def analyze_apk(apk_path, output_dir, use_ghidra=True):
+def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
+                sample_class=None, sample_family=None):
     """Analyze Java/Dex and all native libraries into one fixed APK report."""
     apk_path = Path(apk_path).resolve()
     output_dir = Path(output_dir).resolve()
@@ -92,12 +98,23 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True):
             findings.append(finding)
 
     graph = build_call_graph(functions, edges)
-    paths = candidate_source_sink_paths(graph, findings)
+    paths = minimal_source_sink_paths(candidate_source_sink_paths(graph, findings))
+    paths = enrich_paths(
+        paths,
+        java_data.get("method_evidence", {}),
+        java_data.get("manifest", {"permissions": [], "components": []}),
+    )
     result = {
         "schema_version": "0.3",
         "input": str(apk_path),
         "backend": "androguard_plus_ghidra" if use_ghidra else "androguard_plus_elf",
+        "training_sample": any(value is not None for value in (sample_label, sample_class, sample_family)),
+        "sample_label": sample_label,
+        "sample_class": sample_class,
+        "sample_family": sample_family,
         "java_graph": str(java_path),
+        "manifest": java_data.get("manifest", {}),
+        "permissions": java_data.get("permissions", []),
         "native_libraries": [r.get("input") for r in native_reports],
         "functions": functions,
         "edges": edges,
@@ -119,20 +136,30 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True):
     with (output_dir / "analysis.json").open("w", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2)
     with (output_dir / "source_sink.json").open("w", encoding="utf-8") as stream:
-        json.dump({"sources": [f for f in findings if f["kind"] == "source"], "sinks": [f for f in findings if f["kind"] == "sink"], "paths": paths}, stream, indent=2)
-    suspicious_paths = []
-    for path in minimal_source_sink_paths(paths):
-        suspicious_path = dict(path)
-        suspicious_path["classification"] = "potential_malicious_activity"
-        suspicious_path["assessment"] = (
-            "This route combines a sensitive source with a potentially dangerous sink; "
-            "manual validation is required and data flow is not proven."
-        )
-        suspicious_paths.append(suspicious_path)
+        json.dump({
+            "input": str(apk_path),
+            "backend": result["backend"],
+            "training_sample": result["training_sample"],
+            "sample_label": sample_label,
+            "sample_class": sample_class,
+            "sample_family": sample_family,
+            "manifest": result["manifest"],
+            "permissions": result["permissions"],
+            "sources": [f for f in findings if f["kind"] == "source"],
+            "sinks": [f for f in findings if f["kind"] == "sink"],
+            "paths": paths,
+        }, stream, indent=2)
+    suspicious_paths = [compact_suspicious_path(path) for path in paths]
     suspicious_result = {
             "schema_version": "0.1",
             "input": str(apk_path),
             "backend": result["backend"],
+            "training_sample": result["training_sample"],
+            "sample_label": sample_label,
+            "sample_class": sample_class,
+            "sample_family": sample_family,
+            "manifest": result["manifest"],
+            "permissions": result["permissions"],
             "classification": "potential_malicious_activity",
             "description": "Sensitive source-to-sink routes that may indicate malware activity.",
             "source_count": result["statistics"]["source_count"],
@@ -142,6 +169,8 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True):
     }
     with (output_dir / "suspicous_source_to_sink.json").open("w", encoding="utf-8") as stream:
         json.dump(suspicious_result, stream, indent=2)
+    with (output_dir / "labels.json").open("w", encoding="utf-8") as stream:
+        json.dump(label_template(suspicious_paths, sample_label, sample_class, sample_family), stream, indent=2)
     write_dot(suspicious_result, output_dir / "suspicous_source_to_sink.dot")
     try:
         write_html(suspicious_result, output_dir / "suspicous_source_to_sink.html")

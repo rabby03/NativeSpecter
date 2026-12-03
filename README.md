@@ -48,6 +48,21 @@ Select an APK as the input:
 nativespecter analyze ./app.apk --out ./results
 ```
 
+Attach a label while creating a training sample:
+
+```bash
+nativespecter analyze ./app.apk --out ./results --set-label malicious
+```
+
+Valid labels are `benign`, `malicious`, `suspicious`, and `needs_review`. The label is recorded in `labels.json` as user-supplied training metadata. Optional class and family metadata can be attached with `--set-class` and `--set-family`:
+
+```bash
+nativespecter analyze ./app.apk --out ./results \
+  --set-label malicious --set-class spyware --set-family credential-theft
+```
+
+Class and family values are free-form and are recorded in `analysis.json`, `source_sink.json`, the suspicious-route report, and `labels.json`.
+
 The command automatically:
 
 1. Reads the APK manifest and DEX files.
@@ -70,8 +85,9 @@ nativespecter analyze ./app.apk --no-ghidra --out ./results
 The output directory always uses these names:
 
 ```text
-analysis.json       Complete normalized analysis.
-source_sink.json    Sources, sinks, and candidate paths.
+analysis.json       Complete analysis with one shortest route per source/sink pair.
+source_sink.json    Compatibility report containing the same unique shortest routes.
+labels.json         Unlabeled analyst-review sidecar for human malware/benign decisions.
 suspicous_source_to_sink.json
                     One shortest route per source/sink pair that may indicate malware activity.
 suspicous_source_to_sink.dot

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from .evidence import collect_method_evidence, manifest_evidence
 
 
 def method_symbol(method):
@@ -25,6 +26,8 @@ def analyze_dex(apk_path, output_dir):
 
     apk, _dex_files, analysis = AnalyzeAPK(str(Path(apk_path).resolve()))
     call_graph = analysis.get_call_graph()
+    manifest = manifest_evidence(apk)
+    method_evidence = collect_method_evidence(call_graph)
     functions = []
     for node, attrs in call_graph.nodes(data=True):
         functions.append({
@@ -52,7 +55,9 @@ def analyze_dex(apk_path, output_dir):
         "package": apk.get_package(),
         "version_name": getattr(apk, "get_androidversion_name", apk.get_androidversion_code)(),
         "version_code": apk.get_androidversion_code(),
-        "permissions": sorted(apk.get_permissions()),
+        "permissions": manifest["permissions"],
+        "manifest": manifest,
+        "method_evidence": method_evidence,
         "functions": functions,
         "edges": edges,
         "statistics": {"function_count": len(functions), "edge_count": len(edges)},

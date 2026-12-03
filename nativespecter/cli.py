@@ -19,6 +19,21 @@ def main():
     p.add_argument("input")
     p.add_argument("--out", default="nativespecter-results")
     p.add_argument("--no-ghidra", action="store_true")
+    p.add_argument(
+        "--set-label",
+        choices=["benign", "malicious", "suspicious", "needs_review"],
+        help="Attach a user-supplied training label to this analysis sample",
+    )
+    p.add_argument(
+        "--set-class",
+        dest="sample_class",
+        help="Attach a user-supplied class to this analysis sample",
+    )
+    p.add_argument(
+        "--set-family",
+        dest="sample_family",
+        help="Attach a user-supplied family to this analysis sample",
+    )
 
     p = commands.add_parser("sources-sinks", help="List source/sink symbol matches")
     p.add_argument("analysis_json")
@@ -51,7 +66,10 @@ def main():
         input_path = Path(args.input)
         out_dir = Path(args.out)
         if input_path.suffix.lower() == ".apk":
-            result, result_path = analyze_apk(input_path, out_dir, not args.no_ghidra)
+            result, result_path = analyze_apk(
+                input_path, out_dir, not args.no_ghidra, args.set_label,
+                args.sample_class, args.sample_family,
+            )
             stats = result["statistics"]
             print(f"[+] {input_path}")
             print(f"    Analysis: {result_path}")
@@ -65,7 +83,10 @@ def main():
             libraries = [str(input_path)]
         for library in libraries:
             result_dir = out_dir / Path(library).parent.name / Path(library).stem
-            result, result_path = analyze_library(library, result_dir, not args.no_ghidra)
+            result, result_path = analyze_library(
+                library, result_dir, not args.no_ghidra, args.set_label,
+                args.sample_class, args.sample_family,
+            )
             stats = result["statistics"]
             print(f"[+] {library}")
             print(f"    JSON: {result_path}")
