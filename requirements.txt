@@ -1,3 +1,4 @@
 networkx>=3.0
 pyelftools>=0.30
 pyvis>=0.3.2
+androguard>=4.1.0

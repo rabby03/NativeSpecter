@@ -6,3 +6,6 @@ dist/
 *.egg-info/
 .nativespecter/
 results/
+*-results/
+*-decoded/
+*.apk

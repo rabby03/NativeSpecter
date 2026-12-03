@@ -18,6 +18,7 @@ def run_ghidra(binary_path, output_json):
 
     with tempfile.TemporaryDirectory(prefix="nativespecter-ghidra-") as temp:
         project_dir = Path(temp) / "project"
+        project_dir.mkdir(parents=True, exist_ok=True)
         command = [
             str(headless), str(project_dir), "NativeSpecter",
             "-import", str(Path(binary_path).resolve()),
@@ -25,8 +26,13 @@ def run_ghidra(binary_path, output_json):
             "-postScript", "ExportNativeGraph.py", str(output_json),
             "-deleteProject",
         ]
-        process = subprocess.run(command, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, text=True)
+        try:
+            process = subprocess.run(command, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True,
+                                     timeout=180)
+        except subprocess.TimeoutExpired as exc:
+            output = (exc.stdout or "")[-8000:]
+            return None, f"Ghidra timed out after 180 seconds\n{output}"
         if process.returncode != 0 or not output_json.exists():
             return None, process.stdout[-8000:]
     try:

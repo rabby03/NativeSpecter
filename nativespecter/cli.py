@@ -4,7 +4,7 @@ from pathlib import Path
 from . import __version__
 from .elf import inspect_elf
 from .apk import extract_native_libraries
-from .analyzer import analyze_library
+from .analyzer import analyze_library, analyze_apk
 from .exporters import write_dot, write_html, write_json
 
 def main():
@@ -51,9 +51,16 @@ def main():
         input_path = Path(args.input)
         out_dir = Path(args.out)
         if input_path.suffix.lower() == ".apk":
-            libraries = extract_native_libraries(input_path, out_dir)
-            if not libraries:
-                parser.error("No lib/<abi>/*.so entries found in APK")
+            result, result_path = analyze_apk(input_path, out_dir, not args.no_ghidra)
+            stats = result["statistics"]
+            print(f"[+] {input_path}")
+            print(f"    Analysis: {result_path}")
+            print(f"    Source/sink: {out_dir / 'source_sink.json'}")
+            print(f"    Graph: {out_dir / 'graph.html'}")
+            print(f"    Functions={stats['function_count']} Edges={stats['edge_count']} "
+                  f"Sources={stats['source_count']} Sinks={stats['sink_count']} "
+                  f"CandidatePaths={stats['candidate_path_count']}")
+            return
         else:
             libraries = [str(input_path)]
         for library in libraries:
@@ -67,7 +74,17 @@ def main():
                   f"CandidatePaths={stats['candidate_path_count']}")
         return
 
-    with open(args.analysis_json if hasattr(args, "analysis_json") else "", encoding="utf-8") as stream:
+    if args.command == "inventory":
+        from .inventory import load_inventory
+        data = {}
+        if args.kind in ("sources", "all"):
+            data["sources"] = load_inventory("sources")
+        if args.kind in ("sinks", "all"):
+            data["sinks"] = load_inventory("sinks")
+        print(json.dumps(data, indent=2))
+        return
+
+    with open(args.analysis_json, encoding="utf-8") as stream:
         result = json.load(stream)
 
     if args.command == "sources-sinks":
@@ -87,14 +104,5 @@ def main():
         else:
             write_dot(result, args.out)
         print(f"[+] Exported: {args.out}")
-    elif args.command == "inventory":
-        from .inventory import load_inventory
-        data = {}
-        if args.kind in ("sources", "all"):
-            data["sources"] = load_inventory("sources")
-        if args.kind in ("sinks", "all"):
-            data["sinks"] = load_inventory("sinks")
-        print(json.dumps(data, indent=2))
-
 if __name__ == "__main__":
     main()

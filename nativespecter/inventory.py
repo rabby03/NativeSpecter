@@ -11,14 +11,57 @@ def load_inventory(kind):
 
 def normalize_symbol(name):
     # Strip ELF symbol version suffix (e.g. foo@@LIBC).
-    return name.split("@", 1)[0]
+    return str(name).split("@", 1)[0]
+
+
+def symbol_variants(name):
+    """Return common ELF, Java, JNI and Dalvik spellings of one API name."""
+    value = normalize_symbol(name)
+    variants = {value}
+
+    # Dalvik/JNI descriptors: Lpkg/Class$Inner;->method(args)return
+    if value.startswith("L") and ";->" in value:
+        value = value[1:].split(";->", 1)[0] + "." + value.split(";->", 1)[1].split("(", 1)[0]
+        variants.add(value)
+    elif value.startswith("L") and ";" in value:
+        variants.add(value[1:].split(";", 1)[0])
+
+    # JNI exported names, including escaped '$' (0x24), '/' (0x2f), and '_'.
+    if value.startswith("Java_"):
+        decoded = value[5:]
+        decoded = decoded.replace("_00024", "$").replace("_0002f", "/").replace("_0005f", "_")
+        variants.add(decoded.replace("/", ".").replace("_", "."))
+
+    expanded = set()
+    for variant in variants:
+        expanded.add(variant)
+        expanded.add(variant.replace("/", "."))
+        expanded.add(variant.replace("$", "."))
+        expanded.add(variant.replace("/", ".").replace("$", "."))
+    return expanded
+
+
+def _alias_matches(symbol, alias):
+    for variant in symbol_variants(symbol):
+        if alias.endswith(".*"):
+            if variant.startswith(alias[:-1]):
+                return True
+        elif variant == alias or variant in symbol_variants(alias):
+            return True
+    return False
+
+
+def api_domain(item):
+    """Return a stable, human-readable API family for a catalog entry."""
+    api_type = item.get("api_type", "native_or_legacy")
+    library = item.get("library", "unknown")
+    return item.get("domain") or api_type or library
 
 def match_symbol(name, inventory):
-    clean = normalize_symbol(name)
     hits = []
     for item in inventory:
         aliases = set(item.get("aliases", [])) | {item["api"]}
-        if clean in aliases:
+        if any(_alias_matches(name, alias) for alias in aliases):
             hits.append(item)
     return hits
 
@@ -36,6 +79,8 @@ def detect_findings(functions, imports, exports=None):
                     "symbol": symbol,
                     "api": item["api"],
                     "api_type": item.get("api_type", "native_or_legacy"),
+                    "api_domain": api_domain(item),
+                    "api_library": item.get("library", "unknown"),
                     "library": item["library"],
                     "category": item["category"],
                     "description": item["description"],

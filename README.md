@@ -1,31 +1,30 @@
-# NativeSpecter v0.2.0
+# NativeSpecter
 
-Native-only static-analysis starter framework for Android ELF shared libraries (`.so`). It follows an AndroSpecter-like workflow, but does not analyze DEX, Java or Kotlin bytecode.
+NativeSpecter performs Android APK source/sink analysis across Java/Dex code and native ELF libraries.
 
-## What is included
+It combines:
 
-1. APK native-library extraction (`lib/<abi>/*.so`).
-2. ELF metadata, imports, exports and dependencies using `pyelftools`.
-3. Optional Ghidra Headless integration for function recovery and direct call references.
-4. Native source/sink API inventory with contextual labels.
-5. Candidate source/sink call-path discovery over the recovered call graph.
-6. JSON, Graphviz DOT and interactive PyVis HTML export.
-7. CLI, tests, configuration, example JSON and Ghidra script.
+- Androguard for Java/Dex API calls and call graphs.
+- ELF parsing for native imports, exports, and dependencies.
+- Ghidra Headless for native functions and direct call references.
+- JNI and Java/native API matching.
+- A focused device-information source and potential-sink inventory.
+- Candidate source-to-sink path discovery.
+- JSON, Graphviz DOT, and interactive HTML graph output.
 
-## Important scope statement
-
-This release is a usable analysis framework and integration scaffold, **not yet a sound binary taint-analysis engine**. It detects source/sink symbol candidates and graph reachability. It does not yet prove that bytes read from a source are the same bytes passed to a sink. A real native taint engine needs instruction-level P-code/IR analysis, register and stack tracking, memory/pointer analysis, interprocedural summaries, indirect-call resolution and syscall modeling.
-
-A symbol such as `read`, `write` or `ioctl` is context-dependent. `read` is not automatically camera access; `write` is not automatically network exfiltration. The analyzer marks these as generic candidates and requires resource/descriptor context.
+The result is static call-graph reachability. It is not a byte-level taint engine and does not prove that source data reaches a sink.
 
 ## Requirements
 
 - Python 3.9+
-- Ghidra 10.4+ or 11.x (optional but recommended; install separately)
-- `pyelftools` for ELF parsing
-- `pyvis` for HTML graph output
+- `pyelftools`
+- `networkx`
+- `androguard` for APK Java/Dex analysis
+- `pyvis` for HTML graphs
+- `pydot` and Graphviz for DOT graphs
+- Ghidra 10.4+ or 11/12 for native function and call recovery
 
-## Install
+Install the Python dependencies:
 
 ```bash
 python3 -m venv .venv
@@ -33,7 +32,7 @@ source .venv/bin/activate
 pip install -e ".[all]"
 ```
 
-Set the Ghidra installation directory:
+Set Ghidra before a full analysis:
 
 ```bash
 export GHIDRA_HOME="$HOME/tools/ghidra"
@@ -41,173 +40,156 @@ export GHIDRA_HOME="$HOME/tools/ghidra"
 
 `GHIDRA_HOME` must contain `support/analyzeHeadless`.
 
-## Quick start
+## Analyze an APK
 
-Inspect an ELF:
-
-```bash
-nativespecter inspect ./libfoo.so
-```
-
-Analyze one `.so`:
+Select an APK as the input:
 
 ```bash
-nativespecter analyze ./libfoo.so --out ./results
+nativespecter analyze ./app.apk --out ./results
 ```
 
-Analyze all `.so` files embedded in an APK:
+The command automatically:
+
+1. Reads the APK manifest and DEX files.
+2. Builds the Java/API call graph with Androguard.
+3. Extracts every `lib/<abi>/*.so` library.
+4. Inspects native ELF metadata and symbols.
+5. Runs Ghidra for native function and direct-call recovery.
+6. Matches source and sink APIs.
+7. Searches candidate Java-to-Java, Java-to-native, native-to-native, and native-to-Java routes when graph edges connect those domains.
+8. Writes the fixed APK-level output files.
+
+If Ghidra is unavailable or too slow, Java/Dex and ELF-symbol analysis still complete:
 
 ```bash
-nativespecter analyze ./sample.apk --out ./results
+nativespecter analyze ./app.apk --no-ghidra --out ./results
 ```
 
-Without Ghidra, run ELF symbol/import matching only:
+## Fixed APK outputs
 
-```bash
-nativespecter analyze ./libfoo.so --no-ghidra --out ./results
-```
-
-Show source/sink matches and candidate paths:
-
-```bash
-nativespecter sources-sinks ./results/libfoo/analysis.json
-nativespecter paths ./results/libfoo/analysis.json
-```
-
-Export graph:
-
-```bash
-nativespecter graph ./results/libfoo/analysis.json --format html --out ./callgraph.html
-nativespecter graph ./results/libfoo/analysis.json --format dot --out ./callgraph.dot
-```
-
-## CLI
+The output directory always uses these names:
 
 ```text
-nativespecter inspect ELF
-nativespecter analyze INPUT [--out DIR] [--no-ghidra]
-nativespecter sources-sinks ANALYSIS_JSON
-nativespecter paths ANALYSIS_JSON [--max-paths N] [--cutoff N]
-nativespecter graph ANALYSIS_JSON [--format html|dot] [--out FILE]
-nativespecter export ANALYSIS_JSON [--format json|dot] [--out FILE]
-nativespecter inventory [--kind sources|sinks|all]
+analysis.json       Complete normalized analysis.
+source_sink.json    Sources, sinks, and candidate paths.
+suspicous_source_to_sink.json
+                    One shortest route per source/sink pair that may indicate malware activity.
+suspicous_source_to_sink.dot
+                    Graphviz graph of the minimal suspicious routes.
+suspicous_source_to_sink.html
+                    Interactive graph of the minimal suspicious routes.
+java_graph.json     Androguard Java/Dex graph.
+graph.json          Unified Java/native graph.
+graph.dot           Graphviz representation.
+graph.html          Interactive graph visualization.
 ```
 
-## Analysis outputs
-
-Each analyzed library produces:
-
-- `analysis.json`: complete normalized result.
-- `ghidra_graph.json`: Ghidra-recovered functions and call edges, when Ghidra succeeds.
-- `elf.json`: ELF metadata, imported/exported symbols and dependencies.
-
-For APK input, libraries are extracted under `OUT/extracted/<abi>/` and each library is analyzed into its own result directory.
-
-## Inventory format
-
-Edit `nativespecter/data/sources.json` and `sinks.json`. Example:
-
-```json
-{
-  "api": "recv",
-  "aliases": ["recv", "recvfrom", "recvmsg"],
-  "library": "bionic_libc",
-  "category": "network_input",
-  "description": "Receives bytes from a socket",
-  "taint_parameter": "buf",
-  "confidence": "medium",
-  "context_required": true
-}
-```
-
-The `taint_parameter` field is a semantic annotation for a future taint engine; it is not yet used to prove propagation.
-
-## Custom native camera code
-
-The inventory includes V4L2 and custom camera-wrapper candidates such as `v4l2_capture_frame`, `VIDIOC_DQBUF`, `VIDIOC_STREAMON` and `camera_read_frame`. These are candidate matches only. V4L2 request names such as `VIDIOC_DQBUF` are usually C preprocessor constants passed to `ioctl`, not exported ELF symbols, so robust detection should also inspect string literals and instruction context for paths such as `/dev/video0`, `open`/`openat`, `ioctl`, `mmap`, `poll`, `VIDIOC_REQBUFS`, `VIDIOC_S_FMT`, `VIDIOC_QBUF`, and `VIDIOC_DQBUF`.
-
-Arbitrary application-defined C/C++ function names cannot be discovered from the JSON inventory alone. Add the wrapper names to the relevant `aliases` list, or extend the analyzer with binary string/constant and call-context heuristics.
-
-The inventory also includes candidate screen-capture and keyboard-event APIs. Relevant native indicators include X11 `XGetImage`, Wayland screencopy, Android `AHardwareBuffer_lock`, custom names such as `capture_screen_frame`, Linux evdev markers such as `EV_KEY`, Android `AKeyEvent_getKeyCode`, Linux uinput markers such as `UI_DEV_CREATE`, and X11 `XTestFakeKeyEvent`. For stronger findings, correlate these symbols with `/dev/input/event*`, `/dev/uinput`, screenshot/image output functions, `ioctl`, `read`, `write`, and network sinks.
-
-Native-to-Java/Kotlin transfers are also represented through JNI candidates such as `CallObjectMethod`, `SetByteArrayRegion`, `NewStringUTF`, `RegisterNatives`, and custom wrappers such as `send_frame_to_java`. Java-side targets include MediaProjection, Camera2, InputManager, and ClipboardManager methods. JNI function-table calls and Java method names are often indirect or present only as strings/signatures, so a complete detector should inspect `FindClass`, `GetMethodID`, `RegisterNatives`, JNI string signatures, and nearby call arguments in addition to ELF symbols.
-
-## Inventory rescan by category
-
-The current inventory contains 88 sources and 93 sinks. Entries now support an `api_type` field so findings can distinguish `native_or_legacy`, `jni`, `java_api`, and `custom_native` APIs. The field is copied into `analysis.json` findings.
-
-| Category | Sources | Sinks |
-|---|---|---|
-| Device and system information | system properties, CPU/device configuration, identity, time, memory, sensors, audio metadata | device configuration, process control, scheduling and system control |
-| Filesystem and mapped data | files, directories, metadata, `mmap`, shared memory, assets | file writes, deletion/rename, permissions, ownership, mounts, truncation |
-| Network and IPC | `read`, `recv`, `recvmsg`, socket metadata, Binder parcels | `send`, `sendmsg`, `write`, TLS, HTTP, Binder transactions |
-| Camera and V4L2 | `AImageReader`, camera metadata, `/dev/video*`, `VIDIOC_DQBUF`, custom frame readers | V4L2 configuration/streaming, `VIDIOC_QBUF`, camera capture control, frame publishing |
-| Screen sharing and screenshots | X11/Wayland capture, `AHardwareBuffer_lock`, `capture_screen_frame` | X11 output, PNG/image writers, screenshot saving and frame upload |
-| Keyboard and input events | Android key events, Linux evdev, `EV_KEY`, custom key readers | Linux uinput, `UI_DEV_CREATE`, X11 `XTestFakeKeyEvent`, Java input injection |
-| Java/Kotlin bridge | JNI string/array reads, Java camera, clipboard, input and custom Java-returning methods | JNI method calls/field writes, Java MediaProjection, Camera2, ClipboardManager, InputManager, custom callbacks |
-| Process, memory and dynamic code | module/process diagnostics and configuration | execution, dynamic loading, memory permissions, namespace and privilege changes |
-| Media, audio and sensors | AAudio, media extractor/format, MIDI, sensor APIs | media codec/muxer, audio controls, sensor controls |
-| Logging and diagnostics | diagnostic/process state reads | Android/system logging, abort diagnostics |
-
-Java API entries are valid source or sink definitions in the JSON; they are not required to be ELF-exported symbols. Their `api_type` and `library` values identify them as Java-side or JNI boundary candidates, while aliases support JNI wrapper names and embedded method-name strings.
-
-## Payload and execution routes
-
-The inventory treats an image as a possible data carrier, not automatically as executable code. It now covers routes where image or file bytes are decoded, transformed, staged, interpreted, or passed across a Java/JNI/IPC boundary:
+Native per-library reports are stored below ABI/library directories and contain:
 
 ```text
-camera or download
-  -> image/file buffer
-  -> PNG/JPEG/Bitmap decoder or custom parser
-  -> file, mmap, shared memory, JNI, Binder, socket, or queue
-  -> command interpreter, process execution, dynamic loader, or network sink
+elf.json
+ghidra_graph.json   When Ghidra succeeds.
+analysis.json
 ```
 
-Relevant source candidates include `stbi_load`, `png_read_image`, `jpeg_read_header`, `AImageDecoder_decodeImage`, `BitmapFactory.decodeFile`, `load_image_payload`, and command/configuration readers. Relevant sinks include `system`, `execve`, `fexecve`, `memfd_create`, `dlopen`, `DexClassLoader`, `System.loadLibrary`, `Runtime.exec`, and custom image-payload execution wrappers.
+## Inspect results
 
-An image may therefore be involved in several security-relevant roles: ordinary pixels, metadata, appended commands, steganographic data, a downloaded configuration, a script, a plugin, or executable bytes. The analyzer reports candidate routes; it does not execute payloads or prove that image bytes become commands/code without instruction-level and cross-process taint tracking.
+```bash
+nativespecter sources-sinks ./results/source_sink.json
+nativespecter paths ./results/analysis.json
+nativespecter graph ./results/analysis.json --format html --out graph.html
+nativespecter graph ./results/analysis.json --format dot --out graph.dot
+```
 
-## Ghidra integration
+The path search defaults to a maximum path length of 12 edges and 500 paths:
 
-The included script `ExportNativeGraph.py` runs inside Ghidra's Python/Jython environment. NativeSpecter invokes:
+```bash
+nativespecter paths ./results/analysis.json --max-paths 1000 --cutoff 20
+```
+
+## Analyze an ELF directly
+
+```bash
+nativespecter inspect ./libsample.so
+nativespecter analyze ./libsample.so --out ./results
+```
+
+## Source and sink inventory
+
+The focused inventory is stored in:
 
 ```text
-$GHIDRA_HOME/support/analyzeHeadless
+nativespecter/data/sources.json
+nativespecter/data/sinks.json
 ```
 
-The script exports recovered functions, function signatures, entry addresses and direct call references. Results are then normalized into the NativeSpecter JSON schema.
+It currently covers device and user-sensitive sources such as:
 
-Ghidra does not always recover every function or indirect call. Stripped binaries, obfuscation, jump tables, callbacks, virtual dispatch, function pointers and statically linked code can reduce coverage.
+- Android Secure Settings, including `android.secure.*` and `Settings.Secure.*`.
+- Device/build identity and telephony information.
+- Sensors, microphone, camera, clipboard, input events, contacts, and typed text.
+- Native device access through `read`, `mmap`, `open`, and `ioctl`.
+- JNI methods that transfer Java values to native code.
 
-## Supported Android ABIs
+Potential sinks include:
 
-The ELF frontend recognizes common machine types:
-- `EM_ARM` (armeabi-v7a)
-- `EM_AARCH64` (arm64-v8a)
-- `EM_386` (x86)
-- `EM_X86_64` (x86_64)
+- Native and Java network output.
+- File and persistent storage writes.
+- Broadcast and Binder/IPC output.
+- Clipboard and content-provider writes.
+- Process execution and dynamic code loading.
+- JNI transfers from native code into Java.
 
-This is ELF metadata recognition, not a guarantee that every ABI-specific instruction sequence is fully analyzed.
+Entries identify their API family with fields such as `api_type` and `library`, including `java_api`, `jni`, `native_or_legacy`, `custom_native`, `android_java_api`, `android_jni`, `android_ndk`, and `bionic_libc`.
+
+The matcher recognizes normal names, ELF version suffixes, Java descriptors, inner classes, and JNI spellings such as:
+
+```text
+Settings.Secure.getString
+Landroid/provider/Settings$Secure;->getString(...)
+Java_android_provider_Settings_00024Secure_getString
+```
+
+Display the inventory with:
+
+```bash
+nativespecter inventory --kind all
+```
+
+## Graph semantics
+
+The graph stores call edges as `caller -> callee`. For source-to-sink discovery, NativeSpecter traces a source API back to common caller contexts and then forward to a sink. This supports routes such as:
+
+```text
+Java source -> Java method -> JNI/native method -> native sink
+native source -> JNI bridge -> Java method -> Java sink
+```
+
+Indirect calls, callbacks, reflection, virtual dispatch, function pointers, stripped symbols, and JNI registration tables may reduce coverage. A reported path is a candidate route, not proof of malicious behavior or byte-level data propagation.
 
 ## Validation
 
-Run tests:
+Run the tests with:
 
 ```bash
 pytest -q
 ```
 
-## Roadmap
+The test suite covers graph traversal, mixed Java/native boundary types, API matching, Android Secure Settings, JNI mangling, and versioned ELF symbols.
 
-- [x] APK `.so` extraction
-- [x] ELF metadata and dynamic symbol extraction
-- [x] Ghidra function/call-reference export
-- [x] Native source/sink symbol matching
-- [x] Candidate call-path queries
-- [x] JSON / DOT / HTML export
-- [ ] Indirect-call and function-pointer resolution improvements
-- [ ] P-code argument/register/stack propagation
-- [ ] Memory and pointer-aware taint tracking
-- [ ] Syscall and inline-assembly modeling
-- [ ] Interprocedural summaries for third-party libraries
-- [ ] Ground-truth benchmark suite
+## Project layout
+
+```text
+nativespecter/
+  apk.py                 APK native-library extraction
+  analyzer.py            APK, Java, and native orchestration
+  dex.py                 Androguard Java/Dex graph extraction
+  elf.py                 ELF metadata and symbol extraction
+  ghidra.py              Ghidra Headless integration
+  graph.py               Unified graph and source/sink paths
+  inventory.py           API matching and finding generation
+  exporters.py           JSON, DOT, and HTML export
+  data/                  Source and sink inventories
+  ghidra_scripts/        Ghidra graph export script
+tests/                   Automated tests
+```
