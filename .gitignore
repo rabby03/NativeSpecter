@@ -8,4 +8,12 @@ dist/
 results/
 *-results/
 *-decoded/
+*-apk-fast/
+.cache/
+.pytest_cache/
+cache/
+caches/
+output/
+outputs/
+*.txt
 *.apk

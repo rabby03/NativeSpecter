@@ -1,0 +1,403 @@
+"""Conservative cross-language static-analysis features.
+
+These routines deliberately report evidence and hypotheses, not sound taint
+proofs.  They are dependency-light so reports remain useful when an APK has
+obfuscation, missing debug information, or a partially recovered native graph.
+"""
+
+import re
+from .evidence import classify_sink_data_flow
+
+
+LIFECYCLE = {
+    "oncreate": "component_initialization", "onstart": "component_start",
+    "onstartcommand": "service_command", "onreceive": "broadcast_receive",
+    "onbind": "service_bind", "onunbind": "service_unbind",
+    "onhandleintent": "service_intent", "query": "provider_query",
+    "insert": "provider_insert", "update": "provider_update",
+    "delete": "provider_delete", "onactivityresult": "activity_result",
+}
+ICC_MARKERS = {
+    "startactivity": "activity_launch", "startservice": "service_launch",
+    "bindservice": "service_bind", "sendbroadcast": "broadcast_send",
+    "sendorderedbroadcast": "broadcast_send", "setcomponent": "explicit_target",
+    "setclass": "explicit_target", "contentresolver": "provider_access",
+    "getcontentresolver": "provider_access", "transact": "binder_transaction",
+    "putextra": "intent_data", "getextra": "intent_data",
+}
+REFLECTION_MARKERS = ("java.lang.reflect", "method.invoke", "constructor.newinstance",
+                      "class.forname", "getdeclaredmethod", "getmethod")
+DYNAMIC_LOAD_MARKERS = ("system.load", "system.loadlibrary", "runtime.load",
+                        "runtime.loadlibrary", "dlopen", "android_dlopen_ext",
+                        "loadlibrary")
+
+
+def _text(value):
+    return str(value or "").replace("/", ".").lower()
+
+
+def _method_name(value):
+    text = str(value or "")
+    if "->" in text:
+        text = text.split("->", 1)[1]
+    return text.split("(", 1)[0].lower()
+
+
+def _jni_export(java_name):
+    """Return the conventional Java_ JNI export for a Dalvik method."""
+    text = str(java_name or "")
+    if not (text.startswith("L") and ";->" in text):
+        return None
+    klass, method = text[1:].split(";->", 1)
+    method = method.split("(", 1)[0]
+    encoded = klass.replace("_", "_1").replace("/", "_").replace("$", "_00024")
+    return "Java_" + encoded + "_" + method.replace("_", "_1")
+
+
+def _jni_export_variants(java_name):
+    """Return short and overloaded JNI export spellings for a Java method."""
+    short = _jni_export(java_name)
+    if not short:
+        return []
+    variants = [short]
+    descriptor = str(java_name).split("(", 1)[1].split(")", 1)[0] if "(" in str(java_name) else ""
+    if descriptor:
+        encoded = []
+        index = 0
+        while index < len(descriptor):
+            char = descriptor[index]
+            if char == "L":
+                end = descriptor.find(";", index)
+                token = descriptor[index:end + 1] if end >= 0 else descriptor[index:]
+                encoded.append(token.replace("/", "_").replace("_", "_1").replace(";", "_2"))
+                index = end + 1 if end >= 0 else len(descriptor)
+            elif char == "[":
+                encoded.append("_3")
+                index += 1
+            else:
+                encoded.append(char)
+                index += 1
+        variants.append(short + "__" + "".join(encoded))
+    return variants
+
+
+def _jni_parameter_types(java_name):
+    """Decode the Java method descriptor into ordered parameter types."""
+    text = str(java_name or "")
+    if "(" not in text or ")" not in text:
+        return []
+    descriptor = text.split("(", 1)[1].split(")", 1)[0]
+    values, index = [], 0
+    while index < len(descriptor):
+        start = index
+        while index < len(descriptor) and descriptor[index] == "[":
+            index += 1
+        if index >= len(descriptor):
+            break
+        if descriptor[index] == "L":
+            end = descriptor.find(";", index)
+            if end < 0:
+                values.append(descriptor[start:])
+                break
+            index = end + 1
+        else:
+            index += 1
+        values.append(descriptor[start:index])
+    return values
+
+
+def _jni_return_type(java_name):
+    text = str(java_name or "")
+    if ")" not in text:
+        return None
+    value = text.split(")", 1)[1]
+    return value or None
+
+
+def _jni_native_type(descriptor):
+    if not descriptor:
+        return None
+    if descriptor == "V":
+        return "void"
+    if descriptor in {"Z", "B", "C", "S", "I"}:
+        return "jint" if descriptor != "Z" else "jboolean"
+    if descriptor == "J":
+        return "jlong"
+    if descriptor == "F":
+        return "jfloat"
+    if descriptor == "D":
+        return "jdouble"
+    if descriptor.startswith("["):
+        return "jarray"
+    if descriptor.startswith("L"):
+        return "jobject"
+    return "jni_value"
+
+
+def _jni_reference_descriptor(descriptor):
+    return bool(descriptor) and (descriptor.startswith("L") or descriptor.startswith("["))
+
+
+def _jni_object_identity(java_name, native_name, parameter_mapping):
+    """Create symbolic identities for Java references crossing JNI."""
+    identities = []
+    for item in parameter_mapping.get("parameters", []):
+        descriptor = item.get("descriptor")
+        if item.get("role") != "java_parameter" or not _jni_reference_descriptor(descriptor):
+            continue
+        identities.append({
+            "identity": f"jni:{java_name}:java_p{item['java_index']}",
+            "java": java_name, "native": native_name,
+            "java_index": item["java_index"], "native_index": item["native_index"],
+            "descriptor": descriptor, "direction": "java_to_native",
+            "kind": "jni_reference_parameter", "evidence": "jni_parameter_position",
+        })
+    returned = parameter_mapping.get("return", {})
+    if _jni_reference_descriptor(returned.get("descriptor")):
+        identities.append({
+            "identity": f"jni:{java_name}:return",
+            "java": java_name, "native": native_name,
+            "java_index": None, "native_index": "return",
+            "descriptor": returned["descriptor"], "direction": "native_to_java",
+            "kind": "jni_reference_return", "evidence": "jni_return_descriptor",
+        })
+    return identities
+
+
+def _validate_jni_native_signature(native_item, mapping):
+    """Validate JNI arity/type evidence against a recovered native signature."""
+    signature = native_item.get("signature") if isinstance(native_item, dict) else None
+    if not signature:
+        return {"status": "unavailable", "evidence": "native_signature_missing"}
+    text = str(signature)
+    if "(" not in text or ")" not in text:
+        return {"status": "unavailable", "signature": text, "evidence": "native_signature_unparseable"}
+    args = text.split("(", 1)[1].split(")", 1)[0].strip()
+    native_count = 0 if not args or args == "void" else len([part for part in args.split(",") if part.strip()])
+    expected = mapping.get("native_parameter_count")
+    return {"status": "match" if native_count == expected else "arity_mismatch",
+            "signature": text, "observed_parameter_count": native_count,
+            "expected_parameter_count": expected, "evidence": "native_signature_arity"}
+
+
+def _jni_parameter_mapping(java_name, java_item=None):
+    """Map Java parameters to the native JNI ABI parameter positions."""
+    java_item = java_item or {}
+    params = _jni_parameter_types(java_name)
+    return_descriptor = _jni_return_type(java_name)
+    is_static = bool(java_item.get("is_static", java_item.get("static", False)))
+    receiver = "jclass" if is_static else "jobject"
+    mapping = [
+        {"java_index": None, "native_index": 0, "role": "jni_env", "type": "JNIEnv*"},
+        {"java_index": None, "native_index": 1, "role": "class_or_instance", "type": receiver},
+    ]
+    for index, descriptor in enumerate(params):
+        mapping.append({"java_index": index, "native_index": index + 2,
+                        "role": "java_parameter", "descriptor": descriptor})
+    return {
+        "java_parameter_count": len(params),
+        "native_parameter_count": len(params) + 2,
+        "receiver_type": receiver,
+        "return": {"descriptor": return_descriptor,
+                    "native_type": _jni_native_type(return_descriptor),
+                    "role": "java_return_value"},
+        "parameters": mapping,
+        "evidence": "method_descriptor_and_jni_abi",
+    }
+
+
+def _java_method_parts(name):
+    text = str(name or "")
+    owner, method = (text.split("->", 1) + [""])[:2] if "->" in text else ("", text)
+    return owner, method.split("(", 1)[0]
+
+
+def analyze_java_features(functions, manifest=None, edges=None):
+    """Classify lifecycle, ICC, reflection and loading evidence in Java data."""
+    lifecycle, icc, reflection, dynamic = [], [], [], []
+    names = list(functions or []) + list(edges or [])
+    for function in names:
+        if isinstance(function, dict) and "caller" in function:
+            names_to_scan = (function.get("caller"), function.get("callee"))
+        else:
+            names_to_scan = (function,)
+        for function in names_to_scan:
+            if function is None:
+                continue
+
+            name = function.get("name", function) if isinstance(function, dict) else function
+            text = _text(name)
+            method = _method_name(name)
+            if method in LIFECYCLE:
+                lifecycle.append({"method": name, "role": LIFECYCLE[method], "evidence": "method_name"})
+            for marker, role in ICC_MARKERS.items():
+                if marker in text:
+                    icc.append({"method": name, "api": marker, "role": role, "evidence": "method_name"})
+            if any(marker in text for marker in REFLECTION_MARKERS):
+                reflection.append({"method": name, "evidence": "reflection_api_name"})
+            if any(marker in text for marker in DYNAMIC_LOAD_MARKERS):
+                dynamic.append({"method": name, "evidence": "dynamic_loader_api_name"})
+    components = (manifest or {}).get("components", [])
+    return {
+        "lifecycle": {"callbacks": lifecycle, "components": components},
+        "icc": {"operations": icc},
+        "reflection": {"uses": reflection},
+        "dynamic_loading": {"uses": dynamic},
+    }
+
+
+def resolve_jni_bridges(java_functions, native_functions, native_prefix="", method_evidence=None):
+    """Resolve conventional JNI, dynamic registration, and callbacks.
+
+    The result contains both directions: Java-to-native entry points and
+    native-to-Java callback/lookup edges.  Every unresolved registration or
+    callback remains in the evidence so graph consumers can review it.
+    """
+    native_by_name = {str(item.get("name", "")): item for item in native_functions or []
+                      if isinstance(item, dict) and item.get("name")}
+    java_items = [item if isinstance(item, dict) else {"name": item} for item in java_functions or []]
+    bridges, unresolved, registrations, callbacks, lookups = [], [], [], [], []
+    for item in java_functions or []:
+        name = item.get("name", item) if isinstance(item, dict) else item
+        exports = _jni_export_variants(name)
+        if not exports:
+            continue
+        target = next((candidate for exported in exports
+                       for candidate in (native_prefix + exported, exported)
+                       if candidate in native_by_name), None)
+        if not target:
+            target = next((native_name for exported in exports for native_name in native_by_name
+                           if native_name.endswith(":" + exported) or native_name.endswith("/" + exported)), None)
+        record = {"java": name, "jni_export": exports[0], "jni_export_variants": exports,
+                  "parameter_mapping": _jni_parameter_mapping(name, item),
+                  "resolution": "conventional_export", "direction": "java_to_native"}
+        if target:
+            record.update({"native": target, "confidence": "high", "evidence": "Java_ name mapping"})
+            record["signature_validation"] = _validate_jni_native_signature(
+                native_by_name.get(target), record["parameter_mapping"])
+            record["object_identity"] = _jni_object_identity(name, target, record["parameter_mapping"])
+            bridges.append(record)
+        else:
+            record.update({"confidence": "unresolved", "evidence": "native export not recovered"})
+            unresolved.append(record)
+    java_by_short = {}
+    for item in java_items:
+        owner, short = _java_method_parts(item.get("name"))
+        java_by_short.setdefault(short, []).append((owner, item.get("name")))
+
+    for item in native_functions or []:
+        name = item.get("name", item) if isinstance(item, dict) else item
+        instructions = " ".join(str(value) for value in (item.get("instructions", []) if isinstance(item, dict) else []))
+        native_text = f"{name} {instructions}"
+        if "JNI_OnLoad" in str(name) or "JNI_OnLoad" in instructions:
+            bridges.append({"native": name, "resolution": "registration_entrypoint",
+                            "direction": "native_to_java", "confidence": "medium", "evidence": "JNI_OnLoad"})
+        if re.search(r"RegisterNatives|JNINativeMethod", native_text, re.IGNORECASE):
+            strings = re.findall(r'"([^"\n]+)"', instructions)
+            method_names = sorted({short for short in java_by_short if short in strings or re.search(r"\b" + re.escape(short) + r"\b", instructions)})
+            for short in method_names:
+                for owner, java_name in java_by_short[short]:
+                    native_target = next((native_name for native_name in native_by_name
+                                          if native_name.endswith("_" + short) or native_name.endswith("::" + short)), None)
+                    record = {"java": java_name, "native": native_target or name,
+                              "registration_function": name, "method_name": short,
+                              "parameter_mapping": _jni_parameter_mapping(java_name,
+                                                                            next((item for item in java_items
+                                                                                  if item.get("name") == java_name), {})),
+                              "resolution": "dynamic_RegisterNatives", "direction": "java_to_native",
+                              "evidence": "RegisterNatives/JNINativeMethod",
+                              "confidence": "high" if native_target else "medium"}
+                    record["object_identity"] = _jni_object_identity(
+                        java_name, record["native"], record["parameter_mapping"])
+                    record["signature_validation"] = _validate_jni_native_signature(
+                        native_by_name.get(record["native"]), record["parameter_mapping"])
+                    registrations.append(record)
+                    bridges.append(record)
+            if not method_names:
+                unresolved.append({"native": name, "resolution": "dynamic_RegisterNatives",
+                                   "confidence": "unresolved", "evidence": "registration target not recovered"})
+        callback_patterns = re.findall(r"(?:Call(?:Static|Nonvirtual)?[A-Za-z]*Method|GetMethodID|GetStaticMethodID)\b[^\n]*", instructions, re.IGNORECASE)
+        for callback_text in callback_patterns:
+            strings = re.findall(r'"([^"\n]+)"', callback_text)
+            candidates = [(owner, java_name) for short, values in java_by_short.items() if short in strings
+                          for owner, java_name in values]
+            record = {"native": name, "operation": callback_text, "direction": "native_to_java",
+                      "resolution": "jni_callback_lookup", "java_candidates": [value for _, value in candidates],
+                      "confidence": "high" if candidates else "low", "evidence": "JNI method lookup/call"}
+            callbacks.append(record)
+            if candidates:
+                for _, java_name in candidates:
+                    callback = {**record, "java": java_name,
+                                "parameter_mapping": _jni_parameter_mapping(java_name)}
+                    callback["value_transfer"] = {
+                        "direction": "native_to_java",
+                        "return_descriptor": callback["parameter_mapping"]["return"].get("descriptor"),
+                        "return_token": f"jni_callback:{java_name}:return",
+                    }
+                    bridges.append(callback)
+            else:
+                unresolved.append(record)
+            lookups.append(record)
+    object_identities = [identity for bridge in bridges for identity in bridge.get("object_identity", [])]
+    return {"bridges": bridges, "unresolved": unresolved, "registrations": registrations,
+            "callbacks": callbacks, "lookups": lookups,
+            "object_identities": object_identities,
+            "statistics": {"resolved": len([b for b in bridges if b.get("java")]),
+                            "unresolved": len(unresolved), "registrations": len(registrations),
+                            "callbacks": len(callbacks), "lookups": len(lookups),
+                            "object_identities": len(object_identities)}}
+
+
+def bridge_edges(jni_result):
+    edges = []
+    for item in jni_result.get("bridges", []):
+        if not item.get("java") or not item.get("native"):
+            continue
+        direction = item.get("direction", "java_to_native")
+        caller, callee = (item["native"], item["java"]) if direction == "native_to_java" else (item["java"], item["native"])
+        edges.append({"caller": caller, "callee": callee, "kind": "jni_bridge",
+                      "direction": direction, "resolution": item["resolution"],
+                      "confidence": item["confidence"], "evidence": item["evidence"],
+                      "parameter_mapping": item.get("parameter_mapping", {}),
+                      "object_identity": item.get("object_identity", []),
+                      "value_transfer": item.get("value_transfer")})
+    return edges
+
+
+def annotate_paths(paths):
+    """Add heuristic propagation and alias metadata to candidate routes."""
+    result = []
+    for path in paths:
+        item = dict(path)
+        nodes = item.get("nodes", [])
+        bridges = [node for node in nodes if "jni" in _text(node)]
+        flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(item.get("sink", {}))
+        item["data_flow"] = {**item.get("data_flow", {}),
+                              "data_flow_supported": flow_supported,
+                              "flow_status": "static_candidate",
+                              "evidence_level": "heuristic" if flow_supported else "limited",
+                              "evidence_reason": flow_reason,
+                              "flow_basis": (["source_to_sink_call_path",
+                                               "sink_can_hold_or_transmit_data"]
+                                              if flow_supported else
+                                              ["source_to_sink_call_path",
+                                               "sink_is_control_only"]),
+                              "confidence": flow_confidence,
+                              "potential_exfiltration": flow_supported,
+                              "propagation": "heuristic_call_route",
+                              "source_to_sink_steps": max(0, len(nodes) - 1),
+                              "argument_tracking": "not_available_without_ir"}
+        item["alias_analysis"] = {"mode": "symbol_identity_and_path_context",
+                                   "aliases": [], "shared_path_nodes": nodes[1:-1],
+                                   "jni_boundary_count": len(bridges),
+                                   "confidence": "low"}
+        result.append(item)
+    return result
+
+
+def static_flow_summary(paths):
+    supported = sum(bool(path.get("data_flow", {}).get("data_flow_supported")) for path in paths or [])
+    return {"candidate_paths": len(paths or []), "supported_flows": supported,
+            "heuristic_flows": supported,
+            "points_to": {"mode": "not_sound", "resolved_aliases": 0},
+            "note": "Static reports track symbols and route context; they do not prove byte-level taint."}

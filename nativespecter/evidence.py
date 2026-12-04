@@ -11,6 +11,127 @@ URL_RE = re.compile(r"https?://[^\s\"']+", re.IGNORECASE)
 STRING_RE = re.compile(r"\"([^\"]{1,300})\"")
 
 
+def classify_sink_boundary(sink):
+    """Classify whether a sink plausibly sends data outside the app.
+
+    Catalog entries are intentionally broad, so this uses explicit boundary
+    metadata first and then conservative API/category/description markers.
+    A connection setup call is kept separate: opening a socket is not proof
+    that payload data was sent.
+    """
+    text = " ".join(str(sink.get(key, "")) for key in (
+        "api", "symbol", "category", "api_domain", "description", "boundary"
+    )).lower().replace("-", "_").replace(" ", "_")
+    boundary = str(sink.get("boundary") or "").lower()
+    api = str(sink.get("api") or "").lower()
+    connection = boundary == "network_connection" or api in {"connect", "socket", "socket_connect"}
+    if connection and boundary != "network_output":
+        return False, "network_connection"
+    explicit_channels = {
+        "network_output": "network_output",
+        "ipc_output": "ipc_or_binder",
+        "broadcast_output": "exported_broadcast_or_component",
+        "telephony_output": "telephony_or_messaging",
+        "clipboard_output": "clipboard",
+        "shared_storage": "shared_or_public_storage",
+        "public_file": "shared_or_public_storage",
+        "external_share": "external_share",
+        "peripheral_output": "bluetooth_nfc_usb",
+    }
+    if boundary in explicit_channels:
+        return True, explicit_channels[boundary]
+    explicit = boundary == "network_output"
+    output_markers = (
+        "network_output", "networkoutput", "network_sink", "network_send",
+        "network_exfiltration", "exfiltration", "data_exfiltration",
+        "cloud_exfiltration", "c2output", "command_channel", "remote_operator",
+        "upload", "uploads", "transmit", "transmits", "sendpayload",
+        "http_output", "socket_output", "websocket_output", "external_endpoint",
+    )
+    if explicit or any(marker in text for marker in output_markers):
+        return True, "network_output"
+
+    # Other app/process or device boundaries.  These markers intentionally
+    # require an output/send/share operation; merely mentioning a subsystem
+    # (for example, Bluetooth control or a private SQLite write) is not enough.
+    if any(marker in text for marker in (
+        "sms_output", "sms_send", "mms_output", "send_sms", "send_mms",
+        "email_output", "mail_output", "email_send", "mail_send",
+        "telephony_output", "call_output", "message_forwarding",
+    )):
+        return True, "telephony_or_messaging"
+    if any(marker in text for marker in (
+        "sendbroadcast", "broadcast_output", "broadcast_send",
+    )):
+        return True, "exported_broadcast_or_component"
+    if any(marker in text for marker in (
+        "ipc_output", "binder_transaction", "intent_output", "component_output",
+        "share_data", "external_share", "cross_process_output", "interprocess_output",
+    )):
+        return True, "ipc_or_component"
+    if any(marker in text for marker in (
+        "clipboard_output", "setprimaryclip", "clipboard_share",
+    )):
+        return True, "clipboard"
+    if any(marker in text for marker in (
+        "shared_storage", "external_storage", "mediastore_output",
+        "public_file", "shared_file", "document_share",
+    )):
+        return True, "shared_or_public_storage"
+    if any(marker in text for marker in (
+        "bluetooth_output", "bluetooth_send", "nfc_output", "nfc_send",
+        "usb_output", "usb_send", "peripheral_output", "hci_output",
+    )):
+        return True, "bluetooth_nfc_usb"
+    if any(marker in text for marker in (
+        "notification_output", "notification_post", "statusbar_output",
+        "log_output", "system_log",
+    )):
+        return True, "system_notification_or_log"
+    return False, "unknown"
+
+
+def classify_sink_data_flow(sink):
+    """Classify whether a sink can carry, store, forward, or transmit data."""
+    text = " ".join(str(sink.get(key, "")) for key in (
+        "api", "symbol", "category", "api_domain", "description", "boundary"
+    )).lower().replace("-", "_").replace(" ", "_")
+    api = str(sink.get("api") or "").lower()
+
+    if str(sink.get("boundary") or "").lower() == "network_connection" or api in {
+        "connect", "socket_connect", "socket"
+    }:
+        return False, "low", "Connection setup does not itself carry a payload."
+
+    control_markers = (
+        "process_control", "permission_change", "permission_control", "crypto_only",
+        "lifecycle", "callback", "schedule", "scheduling", "persistence_control",
+        "background_persistence", "service_control", "device_control", "hal_control",
+        "_control", "control_sink",
+    )
+    data_markers = (
+        "network_output", "networkoutput", "network_sink", "exfiltration", "upload",
+        "transmit", "send_data", "sendpayload", "file_output", "fileoutput",
+        "database", "sqlite", "buffer", "cache", "staging", "sms", "mms",
+        "email", "mail", "clipboard", "shared_storage", "external_storage",
+        "ipc", "binder", "broadcast", "intent_output", "external_share",
+        "bluetooth", "nfc", "usb", "peripheral_output", "output", "write",
+    )
+    strong_data_markers = (
+        "network_output", "networkoutput", "network_sink", "exfiltration", "upload",
+        "transmit", "send_data", "sendpayload", "file_output", "fileoutput",
+        "database", "sqlite", "buffer", "cache", "staging", "sms", "mms",
+        "email", "mail", "clipboard", "shared_storage", "external_storage",
+        "ipc", "binder", "broadcast", "intent_output", "external_share",
+        "output", "write", "command_channel", "c2output",
+    )
+    if any(marker in text for marker in control_markers) and not any(marker in text for marker in strong_data_markers):
+        return False, "low", "Sink is control-only and is not classified as a data-bearing output."
+    if any(marker in text for marker in data_markers):
+        return True, "medium", "Sensitive data reaches a sink capable of staging or external transmission"
+    return False, "low", "Sink semantics do not identify a data-bearing output or staging operation."
+
+
 def manifest_evidence(apk):
     """Extract permissions and component exposure from an Androguard APK."""
     permissions = sorted(apk.get_permissions() or [])
@@ -114,18 +235,31 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
         method_evidence_items = _path_method_evidence(item, method_evidence)
         strings = sorted({s for method in method_evidence_items for s in method["strings"]})
         urls = sorted({u for method in method_evidence_items for u in method["urls"]})
-        sink_category = str(sink.get("api", ""))
-        sink_text = f"{sink.get('api', '')} {sink.get('symbol', '')}".lower()
-        file_sink = any(token in sink_text for token in ("file", "outputstream", "openfile"))
-        broadcast_sink = "broadcast" in sink_text
-        network_sink = any(token in sink_text for token in ("http", "socket", "send", "ssl_write", "url"))
+        sink_category = str(sink.get("category") or sink.get("api", ""))
+        sink_text = " ".join(
+            str(sink.get(key, ""))
+            for key in ("api", "symbol", "api_domain", "api_library", "category", "boundary")
+        ).lower()
+        boundary_type = str(sink.get("boundary") or "").lower()
+        file_sink = boundary_type == "private_file" or any(
+            token in sink_text for token in ("file", "outputstream", "openfile", "local_staging", "persistence")
+        )
+        broadcast_sink = any(token in sink_text for token in ("broadcast", "component", "intent"))
+
+        network_connection = boundary_type == "network_connection" or sink.get("api") == "connect"
+        external_sink, external_channel = classify_sink_boundary(sink)
         external_components = [
             c for c in manifest.get("components", [])
             if c.get("exported") is True
         ]
-        if network_sink:
+        # A connection/setup API is not itself evidence that payload data left
+        # the process. Keep it distinguishable from a confirmed egress sink.
+        if network_connection and not boundary_type == "network_output":
+            leaves_app = "unknown"
+            channel = "network_connection"
+        elif external_sink and external_channel != "exported_broadcast_or_component":
             leaves_app = True
-            channel = "network"
+            channel = external_channel
         elif broadcast_sink and external_components:
             leaves_app = True
             channel = "exported_broadcast_or_component"
@@ -145,18 +279,33 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
             "api": sink.get("api"),
             "symbol": sink.get("symbol"),
             "category": sink_category,
+            "boundary": sink.get("boundary"),
+            "data_leaves_app": leaves_app,
             "file_names": [s for s in strings if "." in s or "/" in s],
             "urls": urls,
             "broadcast_actions": [s for s in strings if "." in s and " " not in s],
             "permissions": manifest.get("permissions", []),
         }
+        flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(sink)
         item["data_flow"] = {
-            "proven": False,
+            "data_flow_supported": flow_supported,
+            "flow_status": "static_candidate",
+            "evidence_level": "heuristic" if flow_supported else "limited",
+            "evidence_reason": flow_reason,
+            "flow_basis": ([
+                "source_to_sink_call_path",
+                "sink_can_hold_or_transmit_data",
+            ] if flow_supported else [
+                "source_to_sink_call_path",
+                "sink_is_control_only",
+            ]),
+            "confidence": flow_confidence,
+            "potential_exfiltration": flow_supported,
             "source_value": None,
             "sink_argument": sink.get("taint_parameter"),
             "steps": [
                 "Source and sink are connected by a static call-graph route.",
-                "Argument-level propagation was not proven by this analyzer.",
+                "The sink is classified as capable of holding or transmitting data.",
             ],
             "method_evidence": method_evidence_items,
         }
@@ -210,18 +359,33 @@ def compact_suspicious_path(path):
     nodes = path.get("nodes", [])
     data_flow = path.get("data_flow", {})
     sink_evidence = path.get("sink_evidence", {})
+    def public_endpoint(item):
+        # Keep the report vocabulary stable while preserving the internal
+        # catalog spelling used by older inventories.
+        api_type = item.get("api_type")
+        if api_type == "native_or_legacy":
+            api_type = "native_legacy"
+        api_domain = item.get("api_domain")
+        if api_domain == "native_or_legacy":
+            api_domain = "native_legacy"
+        return {
+            "api": item.get("api"),
+            "symbol": item.get("symbol"),
+            "api_type": api_type,
+            "api_domain": api_domain,
+            "api_library": item.get("api_library"),
+            "library": item.get("library"),
+            "category": item.get("category"),
+        }
+
+    boundary = dict(path.get("boundary_evidence", {}))
+    external_components = boundary.pop("external_components", [])
+    boundary["external_component_count"] = len(external_components)
+
     return {
         "path_id": f"{source.get('api', source.get('symbol'))}_to_{sink.get('api', sink.get('symbol'))}",
-        "source": {
-            "api": source.get("api"),
-            "symbol": source.get("symbol"),
-            "category": source.get("api_domain"),
-        },
-        "sink": {
-            "api": sink.get("api"),
-            "symbol": sink.get("symbol"),
-            "category": sink.get("api_domain"),
-        },
+        "source": public_endpoint(source),
+        "sink": public_endpoint(sink),
         "route": {
             "steps": nodes,
             "length": max(0, len(nodes) - 1),
@@ -230,7 +394,13 @@ def compact_suspicious_path(path):
         },
         "evidence": {
             "data_flow": {
-                "proven": bool(data_flow.get("proven", False)),
+                "data_flow_supported": bool(data_flow.get("data_flow_supported", False)),
+                "flow_status": data_flow.get("flow_status", "static_candidate"),
+                "evidence_level": data_flow.get("evidence_level", "heuristic"),
+                "evidence_reason": data_flow.get("evidence_reason", "Sensitive data reaches a sink capable of staging or external transmission"),
+                "flow_basis": data_flow.get("flow_basis", []),
+                "confidence": data_flow.get("confidence", "medium"),
+                "potential_exfiltration": data_flow.get("potential_exfiltration", False),
                 "source_value": data_flow.get("source_value"),
                 "sink_argument": data_flow.get("sink_argument"),
                 "steps": data_flow.get("steps", []),
@@ -240,7 +410,7 @@ def compact_suspicious_path(path):
                 "urls": sink_evidence.get("urls", []),
                 "broadcast_actions": sink_evidence.get("broadcast_actions", []),
             },
-            "boundary": path.get("boundary_evidence", {}),
+            "boundary": boundary,
         },
         "assessment": {
             "classification": "potential_malicious_activity",
@@ -249,3 +419,26 @@ def compact_suspicious_path(path):
             "reason": "Sensitive source reaches a potentially dangerous sink; manual validation is required.",
         },
     }
+
+
+def remove_empty_defaults(value):
+    """Compatibility helper for consumers that compact arbitrary evidence."""
+    if isinstance(value, dict):
+        compact = {}
+        for child_key, child_value in value.items():
+            if child_key == "malware_confirmed":
+                continue
+            if child_value is None or child_value == "":
+                continue
+            if child_key == "training_sample" and child_value is False:
+                continue
+            if child_key == "external_component_count" and child_value == 0:
+                continue
+            cleaned = remove_empty_defaults(child_value)
+            if cleaned not in (None, {}, [], ""):
+                compact[child_key] = cleaned
+        return compact
+    if isinstance(value, list):
+        compact = [remove_empty_defaults(item) for item in value]
+        return [item for item in compact if item not in (None, {}, [], "")]
+    return value

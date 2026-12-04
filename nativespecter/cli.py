@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 from . import __version__
 from .elf import inspect_elf
-from .apk import extract_native_libraries
 from .analyzer import analyze_library, analyze_apk
 from .exporters import write_dot, write_html, write_json
 
@@ -19,6 +18,9 @@ def main():
     p.add_argument("input")
     p.add_argument("--out", default="nativespecter-results")
     p.add_argument("--no-ghidra", action="store_true")
+    p.add_argument("--runtime-trace", help="JSON instrumentation trace for concrete byte validation")
+    p.add_argument("--fast", action="store_true", help="Skip graph rendering and use bounded report processing")
+    p.add_argument("--workers", type=int, help="Parallel native ABI workers for APK analysis")
     p.add_argument(
         "--set-label",
         choices=["benign", "malicious", "suspicious", "needs_review"],
@@ -65,27 +67,33 @@ def main():
     if args.command == "analyze":
         input_path = Path(args.input)
         out_dir = Path(args.out)
+        runtime_trace = None
+        if args.runtime_trace:
+            with open(args.runtime_trace, encoding="utf-8") as stream:
+                runtime_trace = json.load(stream)
         if input_path.suffix.lower() == ".apk":
             result, result_path = analyze_apk(
                 input_path, out_dir, not args.no_ghidra, args.set_label,
-                args.sample_class, args.sample_family,
+                args.sample_class, args.sample_family, runtime_trace,
+                args.fast, not args.fast, args.workers,
             )
             stats = result["statistics"]
             print(f"[+] {input_path}")
             print(f"    Analysis: {result_path}")
-            print(f"    Source/sink: {out_dir / 'source_sink.json'}")
-            print(f"    Graph: {out_dir / 'graph.html'}")
+            print(f"    Source/sink: {out_dir / 'modular' / 'findings' / 'source_sink.json'}")
+            print(f"    Graph: {out_dir / 'modular' / 'graphs' / 'graph.html'}")
             print(f"    Functions={stats['function_count']} Edges={stats['edge_count']} "
                   f"Sources={stats['source_count']} Sinks={stats['sink_count']} "
-                  f"CandidatePaths={stats['candidate_path_count']}")
+                  f"CandidatePaths={stats.get('candidate_path_count', 0)}")
             return
         else:
             libraries = [str(input_path)]
         for library in libraries:
-            result_dir = out_dir / Path(library).parent.name / Path(library).stem
+            result_dir = out_dir / "modular" / "native" / Path(library).parent.name / Path(library).stem
             result, result_path = analyze_library(
                 library, result_dir, not args.no_ghidra, args.set_label,
-                args.sample_class, args.sample_family,
+                args.sample_class, args.sample_family, runtime_trace,
+                args.fast, not args.fast,
             )
             stats = result["statistics"]
             print(f"[+] {library}")

@@ -1,33 +1,71 @@
-import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from .elf import inspect_elf
 from .ghidra import run_ghidra
 from .inventory import detect_findings
-from .graph import build_call_graph, candidate_source_sink_paths, minimal_source_sink_paths
+from .graph import (build_call_graph, build_unified_graph, candidate_source_sink_paths,
+                    minimal_source_sink_paths, unique_source_sink_paths)
 from .evidence import compact_suspicious_path, enrich_paths, label_template
 from .apk import extract_native_libraries
-from .exporters import write_dot, write_html
+from .exporters import canonical_analysis, write_dot, write_html, write_json
 from .dex import analyze_dex
+from .static_analysis import (analyze_java_features, annotate_paths, bridge_edges,
+                              resolve_jni_bridges, static_flow_summary)
+from .report_outputs import write_extended_outputs
+from .advanced_static import analyze_advanced_static
+from .cache_utils import shared_cache_dir
+
+
+def _annotate_function_locations(functions, file_path, container=None, language=None):
+    """Attach backend-independent location fields to function records."""
+    file_path = str(Path(file_path).resolve()) if file_path else None
+    container = container or (Path(file_path).name if file_path else None)
+    for function in functions or []:
+        if isinstance(function, str):
+            continue
+        function.setdefault("file", file_path)
+        function.setdefault("container", container)
+        if language:
+            function.setdefault("language", language)
+    return functions
 
 def analyze_library(binary_path, output_dir, use_ghidra=True, sample_label=None,
-                    sample_class=None, sample_family=None):
+                    sample_class=None, sample_family=None, runtime_trace=None,
+                    ghidra_cache=None, fast=False, write_graphs=True, write_reports=True,
+                    write_evidence=True):
     binary_path = Path(binary_path).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
     elf = inspect_elf(binary_path)
-    with (output_dir / "elf.json").open("w", encoding="utf-8") as stream:
-        json.dump(elf, stream, indent=2)
+    if write_evidence:
+        write_json(elf, output_dir / "elf.json")
 
     ghidra_data, ghidra_error = None, None
     if use_ghidra:
-        ghidra_data, ghidra_error = run_ghidra(binary_path, output_dir / "ghidra_graph.json")
+        ghidra_data, ghidra_error = run_ghidra(
+            binary_path, output_dir / "ghidra_graph.json", cache_dir=ghidra_cache
+        )
 
     functions = ghidra_data.get("functions", []) if ghidra_data else []
+    _annotate_function_locations(functions, binary_path, Path(binary_path).name, "native")
     edges = ghidra_data.get("edges", []) if ghidra_data else []
     findings = detect_findings(functions, elf.get("imports", []), elf.get("exports", []))
     graph = build_call_graph(functions, edges)
-    paths = minimal_source_sink_paths(candidate_source_sink_paths(graph, findings))
+    paths = annotate_paths(minimal_source_sink_paths(candidate_source_sink_paths(graph, findings)))
+    advanced_static = {}
+    advanced_static = analyze_advanced_static(
+        functions, edges, paths=paths, static_features={},
+        native_functions=functions, elf=elf,
+        runtime_trace=runtime_trace,
+        fast=fast,
+    )
+    paths = advanced_static["paths"]
+    paths = unique_source_sink_paths(paths)
+    unified_graph = (build_unified_graph(functions, edges, fallback_file=binary_path,
+                                         fallback_container=binary_path.name)
+                     )
 
     result = {
         "schema_version": "0.2",
@@ -40,8 +78,11 @@ def analyze_library(binary_path, output_dir, use_ghidra=True, sample_label=None,
         "sample_family": sample_family,
         "functions": functions,
         "edges": edges,
+        "unified_graph": unified_graph,
         "findings": findings,
         "candidate_paths": paths,
+        "static_flow": static_flow_summary(paths),
+        "advanced_static": advanced_static,
         "statistics": {
             "function_count": len(functions),
             "edge_count": len(edges),
@@ -56,38 +97,74 @@ def analyze_library(binary_path, output_dir, use_ghidra=True, sample_label=None,
             "Generic read/write/ioctl calls require resource and argument context."
         ]
     }
-    result_path = output_dir / "analysis.json"
-    with result_path.open("w", encoding="utf-8") as stream:
-        json.dump(result, stream, indent=2)
-    return result, result_path
+    result_path = output_dir / "modular" / "analysis" / "analysis.json"
+    if write_reports:
+        write_json(canonical_analysis(result), result_path)
+        write_extended_outputs(result, output_dir)
+    return result, result_path if write_reports else None
 
 
 def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
-                sample_class=None, sample_family=None):
+                sample_class=None, sample_family=None, runtime_trace=None,
+                fast=False, write_graphs=True, workers=None):
     """Analyze Java/Dex and all native libraries into one fixed APK report."""
     apk_path = Path(apk_path).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    libraries = extract_native_libraries(apk_path, output_dir)
-    java_data, java_path = analyze_dex(apk_path, output_dir)
+    cache_root = shared_cache_dir(output_dir)
+    libraries = extract_native_libraries(apk_path, output_dir, cache_dir=cache_root)
+    java_data, java_path = analyze_dex(
+        apk_path, output_dir, cache_dir=cache_root / "java",
+        write_output=True,
+    )
 
     functions = list(java_data.get("functions", []))
+    _annotate_function_locations(functions, apk_path, "classes.dex", "java")
     edges = list(java_data.get("edges", []))
     findings = detect_findings(functions, [], [])
     native_reports = []
+    ghidra_cache = cache_root / "ghidra"
 
-    for library in libraries:
+    def analyze_native(library):
         abi = Path(library).parent.name
-        report_dir = output_dir / abi / Path(library).stem
-        report, _ = analyze_library(library, report_dir, use_ghidra)
-        native_reports.append(report)
+        report_dir = output_dir / "modular" / "native" / abi / Path(library).stem
+        return analyze_library(
+            library, report_dir, use_ghidra, runtime_trace=runtime_trace,
+            ghidra_cache=ghidra_cache, fast=fast, write_graphs=write_graphs,
+            write_reports=False, write_evidence=True,
+        )[0]
 
+    if len(libraries) > 1 and (workers or 0) != 1:
+        default_workers = min(len(libraries), max(1, int(os.environ.get("NATIVESPECTER_WORKERS", "2"))))
+        with ThreadPoolExecutor(max_workers=workers or default_workers) as pool:
+            native_reports = list(pool.map(analyze_native, libraries))
+    else:
+        native_reports = [analyze_native(library) for library in libraries]
+
+    for library, report in zip(libraries, native_reports):
+        abi = Path(library).parent.name
         prefix = f"native:{abi}:"
-        native_names = {fn.get("name") for fn in report.get("functions", []) if fn.get("name")}
+        native_names = set()
+        for native_function in report.get("functions", []):
+            name = native_function.get("name")
+            if not name:
+                continue
+            native_names.add(name)
+            record = dict(native_function)
+            record.update({"name": prefix + name, "language": "native", "api_type": "native_or_legacy",
+                           "file": record.get("file") or str(Path(library).resolve()),
+                           "container": record.get("container") or Path(library).name,
+                           "abi": abi})
+            functions.append(record)
         native_names.update(report.get("elf", {}).get("imports", []))
         native_names.update(report.get("elf", {}).get("exports", []))
+        existing_native = {fn.get("name") for fn in functions if fn.get("language") == "native"}
         for name in native_names:
-            functions.append({"name": prefix + name, "language": "native", "api_type": "native_or_legacy"})
+            qualified = prefix + name
+            if qualified not in existing_native:
+                functions.append({"name": qualified, "language": "native", "api_type": "native_or_legacy",
+                                  "file": str(Path(library).resolve()),
+                                  "container": Path(library).name, "abi": abi})
         for edge in report.get("edges", []):
             caller, callee = edge.get("caller"), edge.get("callee")
             if caller and callee:
@@ -97,6 +174,14 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
             finding["symbol"] = prefix + finding["symbol"]
             findings.append(finding)
 
+    # Add explicit Java -> native edges for conventional JNI exports.  This
+    # makes the cross-language boundary visible to graph consumers.
+    native_functions = [fn for fn in functions if fn.get("language") == "native"]
+    jni = resolve_jni_bridges(java_data.get("functions", []), native_functions,
+                              method_evidence=java_data.get("method_evidence", {}))
+    jni_edges = bridge_edges(jni)
+    edges.extend(jni_edges)
+
     graph = build_call_graph(functions, edges)
     paths = minimal_source_sink_paths(candidate_source_sink_paths(graph, findings))
     paths = enrich_paths(
@@ -104,6 +189,26 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
         java_data.get("method_evidence", {}),
         java_data.get("manifest", {"permissions": [], "components": []}),
     )
+    paths = annotate_paths(paths)
+    advanced_static = {}
+    advanced_static = analyze_advanced_static(
+        functions, edges,
+        method_evidence=java_data.get("method_evidence", {}),
+        manifest=java_data.get("manifest", {}),
+        java_functions=java_data.get("functions", []),
+        native_functions=native_functions,
+        paths=paths,
+        static_features=java_data.get("static_features", {}),
+        runtime_trace=runtime_trace,
+        fast=fast,
+    )
+    paths = advanced_static["paths"]
+    paths = unique_source_sink_paths(paths)
+    static_features = java_data.get("static_features")
+    if static_features is None:
+        static_features = analyze_java_features(functions, java_data.get("manifest", {}), edges)
+    unified_graph = build_unified_graph(functions, edges, fallback_file=apk_path,
+                                        fallback_container=apk_path.name)
     result = {
         "schema_version": "0.3",
         "input": str(apk_path),
@@ -118,8 +223,13 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
         "native_libraries": [r.get("input") for r in native_reports],
         "functions": functions,
         "edges": edges,
+        "unified_graph": unified_graph,
         "findings": findings,
         "candidate_paths": paths,
+        "jni": jni,
+        "static_features": static_features,
+        "static_flow": static_flow_summary(paths),
+        "advanced_static": advanced_static,
         "statistics": {
             "function_count": len(functions),
             "edge_count": len(edges),
@@ -129,14 +239,13 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
         },
         "limitations": [
             "Paths are call-graph candidates and do not prove byte-level taint flow.",
-            "JNI registration and indirect native calls may require manual correlation.",
+            "JNI registration and indirect native calls are reported as resolved or unresolved evidence; dynamic registration may require manual correlation.",
             "Native graph coverage depends on Ghidra recovery and ABI support.",
         ],
     }
-    with (output_dir / "analysis.json").open("w", encoding="utf-8") as stream:
-        json.dump(result, stream, indent=2)
-    with (output_dir / "source_sink.json").open("w", encoding="utf-8") as stream:
-        json.dump({
+    write_json(canonical_analysis(result),
+               output_dir / "modular" / "analysis" / "analysis.json")
+    write_json({
             "input": str(apk_path),
             "backend": result["backend"],
             "training_sample": result["training_sample"],
@@ -144,43 +253,33 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
             "sample_class": sample_class,
             "sample_family": sample_family,
             "manifest": result["manifest"],
-            "permissions": result["permissions"],
+            "jni": result["jni"],
+            "static_features": result["static_features"],
+            "static_flow": result["static_flow"],
             "sources": [f for f in findings if f["kind"] == "source"],
             "sinks": [f for f in findings if f["kind"] == "sink"],
             "paths": paths,
-        }, stream, indent=2)
+        }, output_dir / "modular" / "findings" / "source_sink.json")
     suspicious_paths = [compact_suspicious_path(path) for path in paths]
-    suspicious_result = {
-            "schema_version": "0.1",
-            "input": str(apk_path),
-            "backend": result["backend"],
-            "training_sample": result["training_sample"],
-            "sample_label": sample_label,
-            "sample_class": sample_class,
-            "sample_family": sample_family,
-            "manifest": result["manifest"],
-            "permissions": result["permissions"],
+    write_json(label_template(suspicious_paths, sample_label, sample_class, sample_family),
+               output_dir / "modular" / "training" / "labels.json")
+    if write_graphs:
+        suspicious_graph = {
             "classification": "potential_malicious_activity",
-            "description": "Sensitive source-to-sink routes that may indicate malware activity.",
-            "source_count": result["statistics"]["source_count"],
-            "sink_count": result["statistics"]["sink_count"],
-            "candidate_path_count": len(suspicious_paths),
             "paths": suspicious_paths,
-    }
-    with (output_dir / "suspicous_source_to_sink.json").open("w", encoding="utf-8") as stream:
-        json.dump(suspicious_result, stream, indent=2)
-    with (output_dir / "labels.json").open("w", encoding="utf-8") as stream:
-        json.dump(label_template(suspicious_paths, sample_label, sample_class, sample_family), stream, indent=2)
-    write_dot(suspicious_result, output_dir / "suspicous_source_to_sink.dot")
-    try:
-        write_html(suspicious_result, output_dir / "suspicous_source_to_sink.html")
-    except RuntimeError:
-        pass
-    with (output_dir / "graph.json").open("w", encoding="utf-8") as stream:
-        json.dump({"functions": functions, "edges": edges}, stream, indent=2)
-    write_dot(result, output_dir / "graph.dot")
-    try:
-        write_html(result, output_dir / "graph.html")
-    except RuntimeError:
-        pass
-    return result, output_dir / "analysis.json"
+        }
+        write_dot(suspicious_graph, output_dir / "modular" / "graphs" / "suspicous_source_to_sink.dot")
+        try:
+            write_html(suspicious_graph, output_dir / "modular" / "graphs" / "suspicous_source_to_sink.html")
+        except RuntimeError:
+            pass
+    write_json({"functions": functions, "edges": edges,
+                "unified_graph": unified_graph}, output_dir / "modular" / "graphs" / "graph.json")
+    if write_graphs:
+        write_dot(result, output_dir / "modular" / "graphs" / "graph.dot")
+        try:
+            write_html(result, output_dir / "modular" / "graphs" / "graph.html")
+        except RuntimeError:
+            pass
+    write_extended_outputs(result, output_dir, native_reports)
+    return result, output_dir / "modular" / "analysis" / "analysis.json"

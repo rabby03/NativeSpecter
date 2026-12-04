@@ -1,4 +1,19 @@
-from nativespecter.graph import build_call_graph, candidate_source_sink_paths, minimal_source_sink_paths
+from nativespecter.graph import build_call_graph, build_unified_graph, candidate_source_sink_paths, minimal_source_sink_paths
+
+
+def test_unified_graph_preserves_languages_and_classifies_jni_boundaries():
+    result = build_unified_graph(
+        [
+            {"name": "Lx/A;->run()V", "language": "java", "api_type": "java_code"},
+            {"name": "native:arm64:Java_x_A_run", "language": "native", "api_type": "native_or_legacy"},
+        ],
+        [{"caller": "Lx/A;->run()V", "callee": "native:arm64:Java_x_A_run",
+          "kind": "jni_bridge", "direction": "java_to_native", "confidence": "high"}],
+    )
+    assert result["kind"] == "unified_java_native_semantic_graph"
+    assert result["statistics"]["language_counts"] == {"java": 1, "native": 1}
+    assert result["statistics"]["boundary_edge_count"] == 1
+    assert result["boundary_edges"][0]["direction"] == "java_to_native"
 
 def test_candidate_path():
     functions = [{"name": "camera_read"}, {"name": "wrapper"}, {"name": "send"}]
@@ -8,13 +23,13 @@ def test_candidate_path():
     ]
     findings = [
         {"kind": "source", "symbol": "camera_read"},
-        {"kind": "sink", "symbol": "send"},
+        {"kind": "sink", "symbol": "send", "api": "send", "category": "network_output"},
     ]
     graph = build_call_graph(functions, edges)
     paths = candidate_source_sink_paths(graph, findings)
     assert len(paths) == 1
     assert paths[0]["nodes"] == ["camera_read", "wrapper", "send"]
-    assert paths[0]["data_flow_proven"] is False
+    assert paths[0]["data_flow_supported"] is True
 
 
 def test_all_api_boundary_directions_are_supported():

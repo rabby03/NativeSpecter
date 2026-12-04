@@ -61,7 +61,8 @@ nativespecter analyze ./app.apk --out ./results \
   --set-label malicious --set-class spyware --set-family credential-theft
 ```
 
-Class and family values are free-form and are recorded in `analysis.json`, `source_sink.json`, the suspicious-route report, and `labels.json`.
+Class and family values are free-form and are recorded in `analysis.json`,
+`modular/findings/source_sink.json`, the suspicious-route graph, and `labels.json`.
 
 The command automatically:
 
@@ -86,10 +87,7 @@ The output directory always uses these names:
 
 ```text
 analysis.json       Complete analysis with one shortest route per source/sink pair.
-source_sink.json    Compatibility report containing the same unique shortest routes.
 labels.json         Unlabeled analyst-review sidecar for human malware/benign decisions.
-suspicous_source_to_sink.json
-                    One shortest route per source/sink pair that may indicate malware activity.
 suspicous_source_to_sink.dot
                     Graphviz graph of the minimal suspicious routes.
 suspicous_source_to_sink.html
@@ -98,6 +96,40 @@ java_graph.json     Androguard Java/Dex graph.
 graph.json          Unified Java/native graph.
 graph.dot           Graphviz representation.
 graph.html          Interactive graph visualization.
+
+Additional additive outputs:
+
+```text
+findings.json             Normalized findings for downstream consumers.
+features.json             Compact counts and static-analysis features.
+manifest.json             Manifest permissions and components.
+jni_bridges.json          Resolved and unresolved JNI evidence.
+external_boundaries.json  Sink boundary/channel classifications.
+summary.json              Compact analysis summary.
+errors.json               Recoverable backend and Ghidra errors.
+provenance.json           Input hash, runtime, backend, and timestamp.
+ir.json                   Normalized IR-like functions, operations, and invocations.
+points_to.json            Register aliases and abstract allocation summaries.
+registered_jni.json       RegisterNatives evidence and method mappings.
+icc_resolution.json       ICC operations, extra keys, and component candidates.
+lifecycle_resolution.json Lifecycle callbacks mapped to manifest components.
+reflection_resolution.json
+                          Reflection literal targets and resolution status.
+dynamic_loading_resolution.json
+                          Dynamic library literal targets and resolution status.
+modular/                  Organized copies of the original reports.
+```
+
+`modular/` groups copies into `analysis/`, `core/`, `java/`, `findings/`, `graphs/`,
+`training/`, and `native/<abi>/<library>/`. The original root-level files are
+kept for compatibility.
+
+`modular/analysis/` additionally decomposes the combined report into
+`functions.json`, `edges.json`, `findings.json`, `paths.json`, `jni.json`,
+`registered_jni.json`, `lifecycle.json`, `icc.json`, `icc_resolution.json`,
+`lifecycle_resolution.json`, `ir.json`, `points_to.json`, `reflection_resolution.json`,
+`dynamic_loading_resolution.json`, `flow.json`, and `labels.json`, with
+`index.json` describing the files.
 ```
 
 Native per-library reports are stored below ABI/library directories and contain:
@@ -111,16 +143,16 @@ analysis.json
 ## Inspect results
 
 ```bash
-nativespecter sources-sinks ./results/source_sink.json
-nativespecter paths ./results/analysis.json
-nativespecter graph ./results/analysis.json --format html --out graph.html
-nativespecter graph ./results/analysis.json --format dot --out graph.dot
+nativespecter sources-sinks ./results/modular/findings/source_sink.json
+nativespecter paths ./results/modular/analysis/analysis.json
+nativespecter graph ./results/modular/analysis/analysis.json --format html --out graph.html
+nativespecter graph ./results/modular/analysis/analysis.json --format dot --out graph.dot
 ```
 
 The path search defaults to a maximum path length of 12 edges and 500 paths:
 
 ```bash
-nativespecter paths ./results/analysis.json --max-paths 1000 --cutoff 20
+nativespecter paths ./results/modular/analysis/analysis.json --max-paths 1000 --cutoff 20
 ```
 
 ## Analyze an ELF directly
@@ -146,6 +178,10 @@ It currently covers device and user-sensitive sources such as:
 - Sensors, microphone, camera, clipboard, input events, contacts, and typed text.
 - Native device access through `read`, `mmap`, `open`, and `ioctl`.
 - JNI methods that transfer Java values to native code.
+- Information-stealer collection stages spanning Java-to-Java, Java-to-native,
+  native-to-native, native-to-Java, Binder, and Android/Linux HAL boundaries,
+  including credential/autofill data, browser databases, process memory,
+  procfs/sysfs, files, network identity, messages, and device telemetry.
 
 Potential sinks include:
 
@@ -155,6 +191,12 @@ Potential sinks include:
 - Clipboard and content-provider writes.
 - Process execution and dynamic code loading.
 - JNI transfers from native code into Java.
+- Information-stealer persistence, staging, archiving, encryption, Binder/HAL
+  control, and Java/native callback paths.
+- Credential-stealer coverage for autofill, IME and accessibility fields,
+  account/OAuth tokens, passwords, OTPs, WebAuthn/passkeys, browser logins,
+  Android Keystore/KeyMint, Gatekeeper, Weaver, biometric, and secure-element
+  paths across Java, JNI, Bionic/Linux, Binder, and HAL layers.
 
 Entries identify their API family with fields such as `api_type` and `library`, including `java_api`, `jni`, `native_or_legacy`, `custom_native`, `android_java_api`, `android_jni`, `android_ndk`, and `bionic_libc`.
 
@@ -183,6 +225,26 @@ native source -> JNI bridge -> Java method -> Java sink
 
 Indirect calls, callbacks, reflection, virtual dispatch, function pointers, stripped symbols, and JNI registration tables may reduce coverage. A reported path is a candidate route, not proof of malicious behavior or byte-level data propagation.
 
+## Research foundations
+
+NativeSpecter’s Java/native source-and-sink organization is informed by two
+inter-language Android analysis studies:
+
+- [JuCify: A Step Towards Android Code Unification for Enhanced Static Analysis](https://doi.org/10.1145/3510003.3512766)
+  motivates treating Android bytecode and native C/C++ code as one analysis
+  surface, including explicit Java-to-JNI/native and native-to-Java paths.
+- [JN-SAF: Precise and Efficient NDK/JNI-aware Inter-language Static Analysis Framework for Security Vetting of Android Applications with Native Code](https://doi.org/10.1145/3243734.3243835)
+  motivates JNI-aware source/sink modeling, native entry points, and
+  context-sensitive inter-language dataflow across Java, JNI, and NDK code.
+
+These ideas are reflected in the inventory’s `api_type`, `library`,
+`taint_parameter`, `confidence`, and `context_required` fields, as well as in
+the Java-to-native, native-to-Java, Bionic/Linux, Binder, and HAL categories.
+The papers are conceptual foundations rather than embedded implementations:
+NativeSpecter does not currently include their call-graph, points-to, native
+binary-lifting, or summary-based analysis algorithms, and inventory entries are
+defensive taxonomy records rather than copied paper datasets.
+
 ## Validation
 
 Run the tests with:
@@ -209,3 +271,18 @@ nativespecter/
   ghidra_scripts/        Ghidra graph export script
 tests/                   Automated tests
 ```
+### Cross-language static analysis
+
+APK reports now add six conservative static-analysis layers:
+
+1. Conventional `Java_...` JNI export resolution, unresolved JNI evidence, and explicit Java-to-native graph edges.
+2. One graph containing Java, native, and JNI-boundary nodes.
+3. Candidate route propagation metadata describing source-to-sink steps and argument-tracking limits.
+4. Alias/points-to metadata with a conservative symbol-identity mode; it never claims sound byte-level proof.
+5. Manifest component, lifecycle callback, and inter-component communication evidence.
+6. Reflection and dynamic-library loading evidence from recovered API names.
+
+These fields are available in `analysis.json` and
+`modular/findings/source_sink.json` under `jni`, `static_features`,
+`static_flow`, and each path's `alias_analysis`. Candidate paths remain review
+findings, not confirmed malware or taint flows.

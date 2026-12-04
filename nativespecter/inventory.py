@@ -83,6 +83,7 @@ def detect_findings(functions, imports, exports=None):
                     "api_library": item.get("library", "unknown"),
                     "library": item["library"],
                     "category": item["category"],
+                    "boundary": item.get("boundary"),
                     "description": item["description"],
                     "taint_parameter": item.get("taint_parameter"),
                     "confidence": item.get("confidence", "low"),
