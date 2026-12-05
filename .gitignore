@@ -9,6 +9,7 @@ results/
 *-results/
 *-decoded/
 *-apk-fast/
+*-fast/
 .cache/
 .pytest_cache/
 cache/

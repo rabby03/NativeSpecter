@@ -23,6 +23,104 @@ def strip_instruction_fields(value):
     return value
 
 
+def _compact_endpoint(endpoint):
+    endpoint = endpoint if isinstance(endpoint, dict) else {}
+    keys = (
+        "api", "symbol", "category", "api_type", "api_domain", "api_library",
+        "library", "taint_parameter", "boundary", "confidence", "context_required",
+    )
+    return _compact_record(endpoint, keys)
+
+
+def compact_finding(finding):
+    """Keep only fields needed to identify a static source or sink."""
+    return _compact_record(finding, (
+        "kind", "api", "symbol", "category", "api_type", "api_domain",
+        "api_library", "library", "boundary", "confidence", "context_required",
+        "taint_parameter",
+    ))
+
+
+def compact_candidate_path(path):
+    """Strip instruction and propagation payloads from a candidate route."""
+    path = path if isinstance(path, dict) else {}
+    flow = path.get("data_flow") if isinstance(path.get("data_flow"), dict) else {}
+    boundary = path.get("boundary_evidence") if isinstance(path.get("boundary_evidence"), dict) else {}
+    alias = path.get("alias_analysis") if isinstance(path.get("alias_analysis"), dict) else {}
+    compact_flow = _compact_record(flow, (
+        "data_flow_supported", "data_flow_candidate", "flow_status", "evidence_level",
+        "proof_level", "confidence", "potential_exfiltration", "byte_flow_detected",
+        "sink_arguments", "unresolved_reasons", "flow_basis",
+    ))
+    compact_boundary = _compact_record(boundary, ("data_leaves_app", "channel"))
+    external_components = boundary.get("external_components", [])
+    if isinstance(external_components, list):
+        compact_boundary["external_component_count"] = len(external_components)
+    compact_alias = _compact_record(alias, (
+        "jni_boundary_count", "jni_bridge", "native_boundary", "confidence",
+    ))
+    result = {
+        "nodes": path.get("nodes", []),
+        "source": _compact_endpoint(path.get("source")),
+        "sink": _compact_endpoint(path.get("sink")),
+        "boundary": path.get("boundary"),
+        "context": path.get("context"),
+        "data_flow": compact_flow,
+        "boundary_evidence": compact_boundary,
+        "alias_analysis": compact_alias,
+    }
+    return {key: value for key, value in result.items()
+            if value is not None and value != {} and value != []}
+
+
+def compact_analysis(result):
+    """Build the small static report used by ``--fast`` analysis."""
+    manifest = result.get("manifest") if isinstance(result.get("manifest"), dict) else {}
+    compact_manifest = {
+        "permissions": manifest.get("permissions", []),
+        "components": manifest.get("components", []),
+    }
+    edge_counts = {}
+    for edge in result.get("edges", []):
+        caller = edge.get("caller", edge.get("from"))
+        callee = edge.get("callee", edge.get("to"))
+        if caller and callee:
+            edge_counts[(caller, callee)] = edge_counts.get((caller, callee), 0) + 1
+
+    compact_paths = []
+    for path in result.get("candidate_paths", []):
+        compact_path = compact_candidate_path(path)
+        nodes = path.get("nodes", [])
+        hops = list(zip(nodes, nodes[1:]))
+        hop_counts = []
+        for caller, callee in hops:
+            count = edge_counts.get((caller, callee), 0)
+            if not count:
+                count = edge_counts.get((callee, caller), 0)
+            hop_counts.append(count)
+        compact_path["route_exact"] = bool(hops) and all(count == 1 for count in hop_counts)
+        compact_path["edge_ambiguity_count"] = sum(count > 1 for count in hop_counts)
+        compact_paths.append(compact_path)
+
+    return {
+        "schema_version": result.get("schema_version"),
+        "analysis_mode": "fast_static",
+        "input": result.get("input"),
+        "backend": result.get("backend"),
+        "training_sample": result.get("training_sample"),
+        "sample_label": result.get("sample_label"),
+        "sample_class": result.get("sample_class"),
+        "sample_family": result.get("sample_family"),
+        "manifest": compact_manifest,
+        "native_libraries": result.get("native_libraries", []),
+        "findings": [compact_finding(item) for item in result.get("findings", [])],
+        "candidate_paths": compact_paths,
+        "static_flow": result.get("static_flow", {}),
+        "statistics": result.get("statistics", {}),
+        "limitations": result.get("limitations", []),
+    }
+
+
 def _compact_record(record, keys):
     if not isinstance(record, dict):
         return record

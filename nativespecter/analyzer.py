@@ -8,7 +8,8 @@ from .graph import (build_call_graph, build_unified_graph, candidate_source_sink
                     minimal_source_sink_paths, unique_source_sink_paths)
 from .evidence import compact_suspicious_path, enrich_paths, label_template
 from .apk import extract_native_libraries
-from .exporters import canonical_analysis, write_dot, write_html, write_json
+from .exporters import (canonical_analysis, compact_analysis, compact_finding,
+                        write_dot, write_html, write_json)
 from .dex import analyze_dex
 from .static_analysis import (analyze_java_features, annotate_paths, bridge_edges,
                               resolve_jni_bridges, static_flow_summary)
@@ -31,9 +32,9 @@ def _annotate_function_locations(functions, file_path, container=None, language=
     return functions
 
 def analyze_library(binary_path, output_dir, use_ghidra=True, sample_label=None,
-                    sample_class=None, sample_family=None, runtime_trace=None,
-                    ghidra_cache=None, fast=False, write_graphs=True, write_reports=True,
-                    write_evidence=True):
+                    sample_class=None, sample_family=None, ghidra_cache=None,
+                    fast=False, write_graphs=True, write_reports=True,
+                    write_evidence=True, max_paths=None, path_cutoff=12):
     binary_path = Path(binary_path).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -45,7 +46,8 @@ def analyze_library(binary_path, output_dir, use_ghidra=True, sample_label=None,
     ghidra_data, ghidra_error = None, None
     if use_ghidra:
         ghidra_data, ghidra_error = run_ghidra(
-            binary_path, output_dir / "ghidra_graph.json", cache_dir=ghidra_cache
+            binary_path, output_dir / "ghidra_graph.json", cache_dir=ghidra_cache,
+            fast=fast,
         )
 
     functions = ghidra_data.get("functions", []) if ghidra_data else []
@@ -53,19 +55,21 @@ def analyze_library(binary_path, output_dir, use_ghidra=True, sample_label=None,
     edges = ghidra_data.get("edges", []) if ghidra_data else []
     findings = detect_findings(functions, elf.get("imports", []), elf.get("exports", []))
     graph = build_call_graph(functions, edges)
-    paths = annotate_paths(minimal_source_sink_paths(candidate_source_sink_paths(graph, findings)))
+    paths = annotate_paths(minimal_source_sink_paths(candidate_source_sink_paths(
+        graph, findings, cutoff=path_cutoff, max_paths=max_paths, minimal_only=fast,
+        require_data_exit=True, require_data_source=True,
+    )))
     advanced_static = {}
     advanced_static = analyze_advanced_static(
         functions, edges, paths=paths, static_features={},
         native_functions=functions, elf=elf,
-        runtime_trace=runtime_trace,
         fast=fast,
     )
     paths = advanced_static["paths"]
     paths = unique_source_sink_paths(paths)
-    unified_graph = (build_unified_graph(functions, edges, fallback_file=binary_path,
-                                         fallback_container=binary_path.name)
-                     )
+    unified_graph = ({} if fast else
+                     build_unified_graph(functions, edges, fallback_file=binary_path,
+                                         fallback_container=binary_path.name))
 
     result = {
         "schema_version": "0.2",
@@ -99,14 +103,15 @@ def analyze_library(binary_path, output_dir, use_ghidra=True, sample_label=None,
     }
     result_path = output_dir / "modular" / "analysis" / "analysis.json"
     if write_reports:
-        write_json(canonical_analysis(result), result_path)
-        write_extended_outputs(result, output_dir)
+        write_json(compact_analysis(result) if fast else canonical_analysis(result), result_path)
+        write_extended_outputs(result, output_dir, compact=fast)
     return result, result_path if write_reports else None
 
 
 def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
-                sample_class=None, sample_family=None, runtime_trace=None,
-                fast=False, write_graphs=True, workers=None):
+                sample_class=None, sample_family=None,
+                fast=False, write_graphs=True, workers=None, max_paths=None,
+                path_cutoff=12):
     """Analyze Java/Dex and all native libraries into one fixed APK report."""
     apk_path = Path(apk_path).resolve()
     output_dir = Path(output_dir).resolve()
@@ -115,7 +120,7 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
     libraries = extract_native_libraries(apk_path, output_dir, cache_dir=cache_root)
     java_data, java_path = analyze_dex(
         apk_path, output_dir, cache_dir=cache_root / "java",
-        write_output=True,
+        write_output=not fast,
     )
 
     functions = list(java_data.get("functions", []))
@@ -129,9 +134,10 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
         abi = Path(library).parent.name
         report_dir = output_dir / "modular" / "native" / abi / Path(library).stem
         return analyze_library(
-            library, report_dir, use_ghidra, runtime_trace=runtime_trace,
+            library, report_dir, use_ghidra,
             ghidra_cache=ghidra_cache, fast=fast, write_graphs=write_graphs,
-            write_reports=False, write_evidence=True,
+            write_reports=False, write_evidence=True, max_paths=max_paths,
+            path_cutoff=path_cutoff,
         )[0]
 
     if len(libraries) > 1 and (workers or 0) != 1:
@@ -178,17 +184,26 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
     # makes the cross-language boundary visible to graph consumers.
     native_functions = [fn for fn in functions if fn.get("language") == "native"]
     jni = resolve_jni_bridges(java_data.get("functions", []), native_functions,
-                              method_evidence=java_data.get("method_evidence", {}))
+                              method_evidence=java_data.get("method_evidence", {}),
+                              include_instruction_evidence=not fast)
     jni_edges = bridge_edges(jni)
     edges.extend(jni_edges)
 
     graph = build_call_graph(functions, edges)
-    paths = minimal_source_sink_paths(candidate_source_sink_paths(graph, findings))
+    paths = minimal_source_sink_paths(candidate_source_sink_paths(
+        graph, findings, cutoff=path_cutoff, max_paths=max_paths, minimal_only=fast,
+        require_data_exit=True, require_data_source=True,
+    ))
     paths = enrich_paths(
         paths,
         java_data.get("method_evidence", {}),
         java_data.get("manifest", {"permissions": [], "components": []}),
     )
+    # A catalog sink can describe a data-bearing operation without proving
+    # that data leaves the app.  Candidate routes are the externally visible
+    # or exfiltration-relevant subset, not every source-to-sink relationship.
+    paths = [path for path in paths
+             if path.get("boundary_evidence", {}).get("data_leaves_app") is True]
     paths = annotate_paths(paths)
     advanced_static = {}
     advanced_static = analyze_advanced_static(
@@ -199,7 +214,6 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
         native_functions=native_functions,
         paths=paths,
         static_features=java_data.get("static_features", {}),
-        runtime_trace=runtime_trace,
         fast=fast,
     )
     paths = advanced_static["paths"]
@@ -207,8 +221,9 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
     static_features = java_data.get("static_features")
     if static_features is None:
         static_features = analyze_java_features(functions, java_data.get("manifest", {}), edges)
-    unified_graph = build_unified_graph(functions, edges, fallback_file=apk_path,
-                                        fallback_container=apk_path.name)
+    unified_graph = ({} if fast else
+                     build_unified_graph(functions, edges, fallback_file=apk_path,
+                                         fallback_container=apk_path.name))
     result = {
         "schema_version": "0.3",
         "input": str(apk_path),
@@ -243,8 +258,11 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
             "Native graph coverage depends on Ghidra recovery and ABI support.",
         ],
     }
-    write_json(canonical_analysis(result),
+    write_json(compact_analysis(result) if fast else canonical_analysis(result),
                output_dir / "modular" / "analysis" / "analysis.json")
+    suspicious_paths = [compact_suspicious_path(path) for path in paths]
+    source_records = [compact_finding(f) for f in findings] if fast else findings
+    path_records = suspicious_paths if fast else paths
     write_json({
             "input": str(apk_path),
             "backend": result["backend"],
@@ -253,14 +271,13 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
             "sample_class": sample_class,
             "sample_family": sample_family,
             "manifest": result["manifest"],
-            "jni": result["jni"],
-            "static_features": result["static_features"],
+            "jni": {} if fast else result["jni"],
+            "static_features": {} if fast else result["static_features"],
             "static_flow": result["static_flow"],
-            "sources": [f for f in findings if f["kind"] == "source"],
-            "sinks": [f for f in findings if f["kind"] == "sink"],
-            "paths": paths,
+            "sources": [f for f in source_records if f["kind"] == "source"],
+            "sinks": [f for f in source_records if f["kind"] == "sink"],
+            "paths": path_records,
         }, output_dir / "modular" / "findings" / "source_sink.json")
-    suspicious_paths = [compact_suspicious_path(path) for path in paths]
     write_json(label_template(suspicious_paths, sample_label, sample_class, sample_family),
                output_dir / "modular" / "training" / "labels.json")
     if write_graphs:
@@ -273,13 +290,14 @@ def analyze_apk(apk_path, output_dir, use_ghidra=True, sample_label=None,
             write_html(suspicious_graph, output_dir / "modular" / "graphs" / "suspicous_source_to_sink.html")
         except RuntimeError:
             pass
-    write_json({"functions": functions, "edges": edges,
-                "unified_graph": unified_graph}, output_dir / "modular" / "graphs" / "graph.json")
+    if not fast:
+        write_json({"functions": functions, "edges": edges,
+                    "unified_graph": unified_graph}, output_dir / "modular" / "graphs" / "graph.json")
     if write_graphs:
         write_dot(result, output_dir / "modular" / "graphs" / "graph.dot")
         try:
             write_html(result, output_dir / "modular" / "graphs" / "graph.html")
         except RuntimeError:
             pass
-    write_extended_outputs(result, output_dir, native_reports)
+    write_extended_outputs(result, output_dir, native_reports, compact=fast)
     return result, output_dir / "modular" / "analysis" / "analysis.json"

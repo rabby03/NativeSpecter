@@ -246,7 +246,8 @@ def analyze_java_features(functions, manifest=None, edges=None):
     }
 
 
-def resolve_jni_bridges(java_functions, native_functions, native_prefix="", method_evidence=None):
+def resolve_jni_bridges(java_functions, native_functions, native_prefix="", method_evidence=None,
+                        include_instruction_evidence=True):
     """Resolve conventional JNI, dynamic registration, and callbacks.
 
     The result contains both directions: Java-to-native entry points and
@@ -287,12 +288,14 @@ def resolve_jni_bridges(java_functions, native_functions, native_prefix="", meth
 
     for item in native_functions or []:
         name = item.get("name", item) if isinstance(item, dict) else item
-        instructions = " ".join(str(value) for value in (item.get("instructions", []) if isinstance(item, dict) else []))
+        instructions = ""
+        if include_instruction_evidence and isinstance(item, dict):
+            instructions = " ".join(str(value) for value in item.get("instructions", []))
         native_text = f"{name} {instructions}"
         if "JNI_OnLoad" in str(name) or "JNI_OnLoad" in instructions:
             bridges.append({"native": name, "resolution": "registration_entrypoint",
                             "direction": "native_to_java", "confidence": "medium", "evidence": "JNI_OnLoad"})
-        if re.search(r"RegisterNatives|JNINativeMethod", native_text, re.IGNORECASE):
+        if include_instruction_evidence and re.search(r"RegisterNatives|JNINativeMethod", native_text, re.IGNORECASE):
             strings = re.findall(r'"([^"\n]+)"', instructions)
             method_names = sorted({short for short in java_by_short if short in strings or re.search(r"\b" + re.escape(short) + r"\b", instructions)})
             for short in method_names:
@@ -316,7 +319,9 @@ def resolve_jni_bridges(java_functions, native_functions, native_prefix="", meth
             if not method_names:
                 unresolved.append({"native": name, "resolution": "dynamic_RegisterNatives",
                                    "confidence": "unresolved", "evidence": "registration target not recovered"})
-        callback_patterns = re.findall(r"(?:Call(?:Static|Nonvirtual)?[A-Za-z]*Method|GetMethodID|GetStaticMethodID)\b[^\n]*", instructions, re.IGNORECASE)
+        callback_patterns = []
+        if include_instruction_evidence:
+            callback_patterns = re.findall(r"(?:Call(?:Static|Nonvirtual)?[A-Za-z]*Method|GetMethodID|GetStaticMethodID)\b[^\n]*", instructions, re.IGNORECASE)
         for callback_text in callback_patterns:
             strings = re.findall(r'"([^"\n]+)"', callback_text)
             candidates = [(owner, java_name) for short, values in java_by_short.items() if short in strings

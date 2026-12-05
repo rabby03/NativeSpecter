@@ -1,4 +1,26 @@
-from nativespecter.evidence import enrich_paths, label_template, remove_empty_defaults
+from nativespecter.evidence import (classify_source_data, enrich_paths,
+                                     label_template, remove_empty_defaults)
+
+
+def test_source_classifier_keeps_real_data_inputs():
+    assert classify_source_data({
+        "api": "Native_CameraFrames",
+        "category": "native_camera_frame_input",
+        "description": "Reads camera frames",
+    }) == (True, "data_producer_or_input")
+
+
+def test_source_classifier_rejects_entrypoints_and_copy_helpers():
+    assert classify_source_data({
+        "api": "JNI_Spyware_NativeEntryPoint",
+        "symbol": "native:arm64:JNI_OnLoad",
+        "category": "spyware_native_entry_bridge",
+    }) == (False, "non_data_api")
+    assert classify_source_data({
+        "api": "Native_SmsSurveillance_PduInput",
+        "symbol": "native:arm64:memcpy",
+        "category": "sms_surveillance_native_pdu_source",
+    }) == (False, "non_data_api")
 
 
 def test_enrichment_marks_static_candidate_flow_supported():
@@ -55,9 +77,10 @@ def test_connection_setup_is_not_counted_as_data_egress():
     assert result[0]["boundary_evidence"]["channel"] == "network_connection"
 
 
-def test_label_template_is_unlabeled():
+def test_label_template_has_no_placeholder_path_labels():
     labels = label_template([{"source": {"symbol": "s"}, "sink": {"symbol": "k"}}])
-    assert labels["labels"][0]["label"] == "unlabeled"
+    assert "labels" not in labels
+    assert labels["sample_label"] == "unlabeled"
 
 
 def test_label_template_accepts_training_label():
@@ -67,7 +90,7 @@ def test_label_template_accepts_training_label():
     )
     assert labels["training_sample"] is True
     assert labels["sample_label"] == "malicious"
-    assert labels["labels"][0]["label"] == "malicious"
+    assert "labels" not in labels
 
 
 def test_label_template_accepts_class_and_family():
@@ -79,8 +102,7 @@ def test_label_template_accepts_class_and_family():
     )
     assert labels["sample_class"] == "spyware"
     assert labels["sample_family"] == "credential-theft"
-    assert labels["labels"][0]["class"] == "spyware"
-    assert labels["labels"][0]["family"] == "credential-theft"
+    assert "labels" not in labels
 
 
 def test_class_or_family_marks_sample_as_user_supplied():

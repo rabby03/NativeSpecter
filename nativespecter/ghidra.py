@@ -7,7 +7,7 @@ import tempfile
 
 from .cache_utils import sha256_file
 
-def run_ghidra(binary_path, output_json, cache_dir=None):
+def run_ghidra(binary_path, output_json, cache_dir=None, fast=False):
     ghidra_home = os.environ.get("GHIDRA_HOME")
     if not ghidra_home:
         return None, "GHIDRA_HOME is not set"
@@ -22,7 +22,8 @@ def run_ghidra(binary_path, output_json, cache_dir=None):
     cache_dir = Path(cache_dir).resolve() if cache_dir else None
     binary_digest = sha256_file(binary_path) if cache_dir else None
     if cache_dir:
-        cached = cache_dir / f"{binary_digest}.json"
+        cache_suffix = ".compact.json" if fast else ".json"
+        cached = cache_dir / f"{binary_digest}{cache_suffix}"
         if cached.is_file():
             output_json.write_bytes(cached.read_bytes())
             try:
@@ -77,6 +78,10 @@ def run_ghidra(binary_path, output_json, cache_dir=None):
             "-postScript", "ExportNativeGraph.py", str(output_json),
             "-deleteProject",
         ]
+        if fast:
+            # Keep symbols and call edges, but do not materialize instruction
+            # text, addresses, or source-location arrays in the graph JSON.
+            command.insert(-1, "compact")
         try:
             process = subprocess.run(command, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True,
@@ -89,7 +94,8 @@ def run_ghidra(binary_path, output_json, cache_dir=None):
             return None, process.stdout[-8000:]
     if cache_dir and output_json.exists():
         cache_dir.mkdir(parents=True, exist_ok=True)
-        cached = cache_dir / f"{binary_digest}.json"
+        cache_suffix = ".compact.json" if fast else ".json"
+        cached = cache_dir / f"{binary_digest}{cache_suffix}"
         cached.write_bytes(output_json.read_bytes())
     try:
         with output_json.open(encoding="utf-8") as stream:

@@ -1,5 +1,6 @@
 import networkx as nx
-from .evidence import classify_sink_data_flow
+from .evidence import (classify_sink_boundary, classify_sink_data_flow,
+                       classify_source_data)
 
 
 def function_location(item, fallback_file=None, fallback_container=None):
@@ -169,12 +170,39 @@ def build_unified_graph(functions, edges, fallback_file=None, fallback_container
         },
     }
 
-def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500):
+def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500,
+                                minimal_only=False, require_data_exit=False,
+                                require_data_source=False):
+    """Enumerate bounded unique simple candidate routes between matched APIs.
+
+    ``cutoff`` and ``max_paths`` keep path search bounded by default.  Pass
+    ``None`` explicitly when an offline consumer truly needs exhaustive
+    enumeration.
+    ``minimal_only`` is the bounded fast-mode variant.  It computes one
+    shortest deterministic route for each source/sink pair instead of
+    enumerating an exponential set of simple paths that callers later reduce.
+    ``require_data_exit`` limits sinks to channels classified as leaving the
+    app or transmitting data.  It is used by analysis reports; callers that
+    need all reachable source/sink relationships can leave it disabled.
+    ``require_data_source`` removes catalog matches that are only entry
+    points, control signals, or generic memory-copy helpers.  The complete
+    source findings remain available to report consumers.
+    """
+    if max_paths is not None and max_paths <= 0:
+        return []
     # Do not classify or filter by language here. An API from any catalog
     # family can be a source or sink, and every family can connect to every
     # other family through the supplied unified graph.
-    source_nodes = {f["symbol"] for f in findings if f.get("kind") == "source" and f.get("symbol") in graph}
-    sink_nodes = {f["symbol"] for f in findings if f.get("kind") == "sink" and f.get("symbol") in graph}
+    source_nodes = {
+        f["symbol"] for f in findings
+        if f.get("kind") == "source" and f.get("symbol") in graph
+        and (not require_data_source or classify_source_data(f)[0])
+    }
+    sink_nodes = {
+        f["symbol"] for f in findings
+        if f.get("kind") == "sink" and f.get("symbol") in graph
+        and (not require_data_exit or classify_sink_boundary(f)[0])
+    }
     by_symbol = {}
     for finding in findings:
         by_symbol.setdefault(finding.get("symbol"), []).append(finding)
@@ -216,14 +244,38 @@ def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500):
                 reverse_slice = reverse.subgraph(source_region)
                 forward_slice = graph.subgraph(sink_region)
                 node_paths = []
-                for context in contexts:
-                    for up_path in nx.all_simple_paths(reverse_slice, source, context, cutoff=cutoff):
-                        remaining = cutoff - (len(up_path) - 1)
-                        if remaining < 0:
+                if minimal_only:
+                    best_path = None
+                    best_key = None
+                    for context in contexts:
+                        try:
+                            up_path = nx.shortest_path(reverse_slice, source, context)
+                            down_path = nx.shortest_path(forward_slice, context, sink)
+                        except nx.NetworkXNoPath:
                             continue
-                        for down_path in nx.all_simple_paths(forward_slice, context, sink, cutoff=remaining):
-                            node_paths.append(up_path[:-1] + down_path)
+                        candidate = up_path[:-1] + down_path
+                        if cutoff is not None and len(candidate) - 1 > cutoff:
+                            continue
+                        key = (len(candidate), tuple(str(node) for node in candidate))
+                        if best_key is None or key < best_key:
+                            best_key = key
+                            best_path = candidate
+                    if best_path:
+                        node_paths.append(best_path)
+                else:
+                    for context in contexts:
+                        for up_path in nx.all_simple_paths(reverse_slice, source, context, cutoff=cutoff):
+                            remaining = None if cutoff is None else cutoff - (len(up_path) - 1)
+                            if remaining is not None and remaining < 0:
+                                continue
+                            for down_path in nx.all_simple_paths(forward_slice, context, sink, cutoff=remaining):
+                                node_paths.append(up_path[:-1] + down_path)
+            seen_paths = set()
             for path in node_paths:
+                path_key = (source, sink, tuple(path))
+                if path_key in seen_paths:
+                    continue
+                seen_paths.add(path_key)
                 source_record = source_info[source]
                 sink_record = sink_info[sink]
                 source_domain = source_record.get("api_domain", source_record.get("api_type"))
@@ -273,7 +325,7 @@ def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500):
                     "evidence_reason": flow_reason,
                     "warning": "Static candidate based on call-path reachability and sink semantics."
                 })
-                if len(results) >= max_paths:
+                if max_paths is not None and len(results) >= max_paths:
                     return results
     return results
 

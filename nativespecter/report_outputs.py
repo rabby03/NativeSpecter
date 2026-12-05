@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .evidence import classify_sink_boundary, label_template
+from .exporters import compact_candidate_path
 from .graph import function_location
 from .cache_utils import sha256_file
 
@@ -242,8 +243,8 @@ def _caller_callee_views(result):
     return graph_view, {"paths": path_view}
 
 
-def write_extended_outputs(result, output_dir, native_reports=None):
-    """Write each derived artifact once under the modular output tree."""
+def write_extended_outputs(result, output_dir, native_reports=None, compact=False):
+    """Write derived artifacts, with an intentionally small ``--fast`` view."""
     output_dir = Path(output_dir)
     modular_dir = output_dir / "modular"
     analysis_dir = modular_dir / "analysis"
@@ -256,6 +257,33 @@ def write_extended_outputs(result, output_dir, native_reports=None):
     findings = result.get("findings", [])
     paths = result.get("candidate_paths", [])
     manifest = result.get("manifest", {"permissions": [], "components": []})
+
+    if compact:
+        # These are generated detail views.  Remove stale copies when a
+        # previously full output directory is reused for a fast scan.
+        obsolete_analysis = (
+            "ir.json", "points_to.json", "icc_resolution.json",
+            "intent_extras_resolution.json", "lifecycle_resolution.json",
+            "reflection_resolution.json", "dynamic_loading_resolution.json",
+            "native_operations.json", "android_context.json", "android_framework.json",
+            "registered_jni.json", "jni_state_bindings.json", "jni_value_transfers.json",
+            "native_side_effects.json", "indirect_calls.json", "dispatch_targets.json",
+            "cross_language_flow.json", "buffer_string_flow.json",
+            "constant_propagation.json", "byte_flow.json", "functions.json",
+            "edges.json", "jni.json", "lifecycle.json", "icc.json", "flow.json",
+            "runtime_validation.json",
+        )
+        for name in obsolete_analysis:
+            (analysis_dir / name).unlink(missing_ok=True)
+        for name in (
+            "graph.json", "graph_caller_callee.json", "graph.dot", "graph.html",
+            "suspicous_source_to_sink.dot", "suspicous_source_to_sink.html",
+        ):
+            (graphs_dir / name).unlink(missing_ok=True)
+        (output_dir / "ghidra_graph.json").unlink(missing_ok=True)
+        (findings_dir / "source_sink_caller_callee.json").unlink(missing_ok=True)
+        (java_dir / "java_graph.json").unlink(missing_ok=True)
+        (java_dir / "jni_bridges.json").unlink(missing_ok=True)
 
     def write_findings_outputs():
         defaults, aliases, profiles, grouped_findings = _compact_grouped_findings(
@@ -291,11 +319,12 @@ def write_extended_outputs(result, output_dir, native_reports=None):
             "channel_counts": boundary_counts, "sinks": boundary_records,
         })
 
-    # Additive views for consumers that only accept caller/callee
-    # relationships. Source/sink views are kept under modular/findings.
-    graph_view, source_sink_view = _caller_callee_views(result)
-    _write_json(graphs_dir / "graph_caller_callee.json", graph_view)
-    _write_json(findings_dir / "source_sink_caller_callee.json", source_sink_view)
+    if not compact:
+        # Additive views for consumers that only accept caller/callee
+        # relationships. Source/sink views are kept under modular/findings.
+        graph_view, source_sink_view = _caller_callee_views(result)
+        _write_json(graphs_dir / "graph_caller_callee.json", graph_view)
+        _write_json(findings_dir / "source_sink_caller_callee.json", source_sink_view)
 
     write_findings_outputs()
 
@@ -315,32 +344,36 @@ def write_extended_outputs(result, output_dir, native_reports=None):
         boundary_records.append(record)
         boundary_counts[channel] = boundary_counts.get(channel, 0) + 1
     _write_json(java_dir / "manifest.json", manifest)
-    _write_json(java_dir / "jni_bridges.json", result.get("jni", {
-        "bridges": [], "unresolved": [], "statistics": {"resolved": 0, "unresolved": 0}
-    }))
+    if not compact:
+        _write_json(java_dir / "jni_bridges.json", result.get("jni", {
+            "bridges": [], "unresolved": [], "statistics": {"resolved": 0, "unresolved": 0}
+        }))
     advanced = result.get("advanced_static", {})
-    _write_json(analysis_dir / "ir.json", advanced.get("ir", {}))
-    _write_json(analysis_dir / "points_to.json", advanced.get("points_to", {}))
-    _write_json(analysis_dir / "icc_resolution.json", advanced.get("icc_resolution", {}))
-    _write_json(analysis_dir / "intent_extras_resolution.json", advanced.get("intent_extras_resolution", {}))
-    _write_json(analysis_dir / "lifecycle_resolution.json", advanced.get("lifecycle_resolution", {}))
-    _write_json(analysis_dir / "reflection_resolution.json", advanced.get("reflection_resolution", {}))
-    _write_json(analysis_dir / "dynamic_loading_resolution.json",
-                advanced.get("dynamic_loading_resolution", {}))
-    _write_json(analysis_dir / "native_operations.json", advanced.get("native_operations", {}))
-    _write_json(analysis_dir / "android_context.json", advanced.get("android_context", {}))
-    _write_json(analysis_dir / "android_framework.json", advanced.get("android_framework", {}))
-    _write_json(analysis_dir / "registered_jni.json", advanced.get("registered_jni", {}))
-    _write_json(analysis_dir / "jni_state_bindings.json", advanced.get("jni_state_bindings", {}))
-    _write_json(analysis_dir / "jni_value_transfers.json", advanced.get("jni_value_transfers", {}))
-    _write_json(analysis_dir / "native_side_effects.json", advanced.get("native_side_effects", {}))
-    _write_json(analysis_dir / "indirect_calls.json", advanced.get("indirect_calls", {}))
-    _write_json(analysis_dir / "dispatch_targets.json", advanced.get("dispatch_targets", {}))
-    _write_json(analysis_dir / "cross_language_flow.json", advanced.get("cross_language_flow", {}))
-    _write_json(analysis_dir / "buffer_string_flow.json", advanced.get("buffer_string_flow", {}))
-    _write_json(analysis_dir / "constant_propagation.json", advanced.get("constant_propagation", {}))
-    _write_json(analysis_dir / "byte_flow.json", advanced.get("byte_flow", {}))
-    _write_json(analysis_dir / "runtime_validation.json", advanced.get("runtime_validation", {}))
+    if not compact:
+        _write_json(analysis_dir / "ir.json", advanced.get("ir", {}))
+        _write_json(analysis_dir / "points_to.json", advanced.get("points_to", {}))
+        _write_json(analysis_dir / "icc_resolution.json", advanced.get("icc_resolution", {}))
+        _write_json(analysis_dir / "intent_extras_resolution.json", advanced.get("intent_extras_resolution", {}))
+        _write_json(analysis_dir / "lifecycle_resolution.json", advanced.get("lifecycle_resolution", {}))
+        _write_json(analysis_dir / "reflection_resolution.json", advanced.get("reflection_resolution", {}))
+        _write_json(analysis_dir / "dynamic_loading_resolution.json",
+                    advanced.get("dynamic_loading_resolution", {}))
+        _write_json(analysis_dir / "native_operations.json", advanced.get("native_operations", {}))
+        _write_json(analysis_dir / "android_context.json", advanced.get("android_context", {}))
+        _write_json(analysis_dir / "android_framework.json", advanced.get("android_framework", {}))
+        _write_json(analysis_dir / "registered_jni.json", advanced.get("registered_jni", {}))
+        _write_json(analysis_dir / "jni_state_bindings.json", advanced.get("jni_state_bindings", {}))
+        _write_json(analysis_dir / "jni_value_transfers.json", advanced.get("jni_value_transfers", {}))
+        _write_json(analysis_dir / "native_side_effects.json", advanced.get("native_side_effects", {}))
+        _write_json(analysis_dir / "indirect_calls.json", advanced.get("indirect_calls", {}))
+        _write_json(analysis_dir / "dispatch_targets.json", advanced.get("dispatch_targets", {}))
+        _write_json(analysis_dir / "cross_language_flow.json", advanced.get("cross_language_flow", {}))
+        _write_json(analysis_dir / "buffer_string_flow.json", advanced.get("buffer_string_flow", {}))
+        _write_json(analysis_dir / "constant_propagation.json", advanced.get("constant_propagation", {}))
+        _write_json(analysis_dir / "byte_flow.json", advanced.get("byte_flow", {}))
+    # Remove the obsolete runtime sidecar when reusing an older output
+    # directory.  Current analyses are static-only and never recreate it.
+    (analysis_dir / "runtime_validation.json").unlink(missing_ok=True)
 
     statistics = result.get("statistics", {})
     static_features = result.get("static_features", {})
@@ -374,53 +407,57 @@ def write_extended_outputs(result, output_dir, native_reports=None):
         "backend": result.get("backend"), "analysis_schema": result.get("schema_version"),
     })
 
-    # Keep the modular graph structural: instruction streams belong in the
-    # detailed analysis artifacts, not in the caller/callee graph view.
-    _write_json(graphs_dir / "graph.json",
-                _strip_graph_instructions({
-                    "functions": result.get("functions", []),
-                    "edges": result.get("edges", []),
-                    "unified_graph": result.get("unified_graph", {}),
-                }))
+    if not compact:
+        # Keep the modular graph structural: instruction streams belong in the
+        # detailed analysis artifacts, not in the caller/callee graph view.
+        _write_json(graphs_dir / "graph.json",
+                    _strip_graph_instructions({
+                        "functions": result.get("functions", []),
+                        "edges": result.get("edges", []),
+                        "unified_graph": result.get("unified_graph", {}),
+                    }))
 
     # Decompose the complete analysis into independently consumable artifacts.
     # This is additive; analysis.json remains the canonical combined report.
-    _write_json(analysis_dir / "functions.json", {
-        "count": len(result.get("functions", [])),
-        "functions": result.get("functions", []),
-    })
-    _write_json(analysis_dir / "edges.json", {
-        "count": len(result.get("edges", [])),
-        "edges": result.get("edges", []),
-    })
+    path_output = ([compact_candidate_path(path) for path in paths]
+                   if compact else paths)
     _write_json(analysis_dir / "paths.json", {
-        "count": len(paths), "paths": paths,
+        "count": len(paths), "paths": path_output,
     })
-    _write_json(analysis_dir / "jni.json", result.get("jni", {
-        "bridges": [], "unresolved": [],
-    }))
-    _write_json(analysis_dir / "registered_jni.json", advanced.get("registered_jni", {}))
-    _write_json(analysis_dir / "lifecycle.json",
-                result.get("static_features", {}).get("lifecycle", {}))
-    _write_json(analysis_dir / "icc.json",
-                result.get("static_features", {}).get("icc", {}))
-    _write_json(analysis_dir / "icc_resolution.json", advanced.get("icc_resolution", {}))
-    _write_json(analysis_dir / "intent_extras_resolution.json", advanced.get("intent_extras_resolution", {}))
-    _write_json(analysis_dir / "lifecycle_resolution.json", advanced.get("lifecycle_resolution", {}))
-    _write_json(analysis_dir / "ir.json", advanced.get("ir", {}))
-    _write_json(analysis_dir / "points_to.json", advanced.get("points_to", {}))
-    _write_json(analysis_dir / "reflection_resolution.json", advanced.get("reflection_resolution", {}))
-    _write_json(analysis_dir / "dynamic_loading_resolution.json",
-                advanced.get("dynamic_loading_resolution", {}))
-    _write_json(analysis_dir / "native_operations.json", advanced.get("native_operations", {}))
-    _write_json(analysis_dir / "android_context.json", advanced.get("android_context", {}))
-    _write_json(analysis_dir / "flow.json", {
-        "static_flow": result.get("static_flow", {}),
-        "path_flow": [{"nodes": path.get("nodes", []),
-                       "data_flow": path.get("data_flow", {}),
-                       "alias_analysis": path.get("alias_analysis", {})}
-                      for path in paths],
-    })
+    if not compact:
+        _write_json(analysis_dir / "functions.json", {
+            "count": len(result.get("functions", [])),
+            "functions": result.get("functions", []),
+        })
+        _write_json(analysis_dir / "edges.json", {
+            "count": len(result.get("edges", [])),
+            "edges": result.get("edges", []),
+        })
+        _write_json(analysis_dir / "jni.json", result.get("jni", {
+            "bridges": [], "unresolved": [],
+        }))
+        _write_json(analysis_dir / "registered_jni.json", advanced.get("registered_jni", {}))
+        _write_json(analysis_dir / "lifecycle.json",
+                    result.get("static_features", {}).get("lifecycle", {}))
+        _write_json(analysis_dir / "icc.json",
+                    result.get("static_features", {}).get("icc", {}))
+        _write_json(analysis_dir / "icc_resolution.json", advanced.get("icc_resolution", {}))
+        _write_json(analysis_dir / "intent_extras_resolution.json", advanced.get("intent_extras_resolution", {}))
+        _write_json(analysis_dir / "lifecycle_resolution.json", advanced.get("lifecycle_resolution", {}))
+        _write_json(analysis_dir / "ir.json", advanced.get("ir", {}))
+        _write_json(analysis_dir / "points_to.json", advanced.get("points_to", {}))
+        _write_json(analysis_dir / "reflection_resolution.json", advanced.get("reflection_resolution", {}))
+        _write_json(analysis_dir / "dynamic_loading_resolution.json",
+                    advanced.get("dynamic_loading_resolution", {}))
+        _write_json(analysis_dir / "native_operations.json", advanced.get("native_operations", {}))
+        _write_json(analysis_dir / "android_context.json", advanced.get("android_context", {}))
+        _write_json(analysis_dir / "flow.json", {
+            "static_flow": result.get("static_flow", {}),
+            "path_flow": [{"nodes": path.get("nodes", []),
+                           "data_flow": path.get("data_flow", {}),
+                           "alias_analysis": path.get("alias_analysis", {})}
+                          for path in paths],
+        })
     labels_path = training_dir / "labels.json"
     if labels_path.exists():
         _copy_if_present(labels_path, analysis_dir / "labels.json")
@@ -429,13 +466,18 @@ def write_extended_outputs(result, output_dir, native_reports=None):
             paths, result.get("sample_label"), result.get("sample_class"),
             result.get("sample_family"),
         ))
+    files = ["paths.json", "labels.json"]
+    if not compact:
+        files = ["functions.json", "edges.json", "paths.json", "jni.json",
+                 "registered_jni.json", "lifecycle.json", "icc.json",
+                 "icc_resolution.json", "intent_extras_resolution.json",
+                 "lifecycle_resolution.json", "ir.json", "points_to.json",
+                 "reflection_resolution.json", "dynamic_loading_resolution.json",
+                 "native_operations.json", "android_context.json", "flow.json",
+                 "labels.json"]
     _write_json(analysis_dir / "index.json", {
         "description": "Decomposed view of analysis.json",
-        "files": ["functions.json", "edges.json", "paths.json",
-                   "jni.json", "registered_jni.json", "lifecycle.json", "icc.json",
-                   "icc_resolution.json", "intent_extras_resolution.json", "lifecycle_resolution.json", "ir.json", "points_to.json",
-                   "reflection_resolution.json", "dynamic_loading_resolution.json", "native_operations.json", "android_context.json",
-                   "flow.json", "labels.json"],
+        "files": files,
     })
     for report in native_reports:
         source_dir = Path(report.get("input", "")).parent
@@ -443,8 +485,11 @@ def write_extended_outputs(result, output_dir, native_reports=None):
         abi = source_dir.name
         # Keep only backend evidence per ABI.  All derived analysis is emitted
         # once from the unified APK result above.
-        for name in ("elf.json", "ghidra_graph.json"):
+        for name in (("elf.json",) if compact else ("elf.json", "ghidra_graph.json")):
             source = source_dir / name
             target = output_dir / "modular" / "native" / abi / library_name / name
             if source.resolve() != target.resolve():
                 _copy_if_present(source, target)
+        if compact:
+            (source_dir / "ghidra_graph.json").unlink(missing_ok=True)
+            (output_dir / "modular" / "native" / abi / library_name / "ghidra_graph.json").unlink(missing_ok=True)

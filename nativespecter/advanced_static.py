@@ -11,7 +11,6 @@ from functools import lru_cache
 
 from .static_analysis import _jni_parameter_mapping
 from .ir import build_unified_ir
-from .runtime_validation import validate_runtime_trace
 
 
 REFLECTION_RE = re.compile(r"Class\.forName|loadClass|getMethod|getDeclaredMethod|Method\.invoke", re.IGNORECASE)
@@ -1641,8 +1640,6 @@ def propagate_static_candidates(paths, points_to, method_evidence=None, function
         flow["tainted_sink"] = tainted_sink
         flow["data_flow_candidate"] = tainted_sink
         flow["byte_flow_detected"] = False
-        flow["data_flow_proven"] = False
-        flow["runtime_verified"] = False
         flow["proof_level"] = "symbolic_value" if has_instruction_evidence else "call_path"
         flow["confidence"] = "medium" if has_instruction_evidence else "low"
         flow["unresolved_reasons"] = ([] if has_instruction_evidence else
@@ -1681,9 +1678,6 @@ def _merge_byte_flow_into_paths(paths, byte_flow):
             flow["proof_level"] = flow.get("proof_level", "symbolic_value")
         flow["byte_ranges"] = ranges
         flow["byte_provenance"] = ranges
-        flow["byte_proven"] = False
-        flow["data_flow_proven"] = False
-        flow["runtime_verified"] = False
         flow["unresolved_reasons"] = unresolved
         flow.setdefault("assumptions", []).append(
             "Abstract byte ranges are provenance facts, not concrete runtime bytes."
@@ -1695,15 +1689,28 @@ def _merge_byte_flow_into_paths(paths, byte_flow):
 
 def analyze_advanced_static(functions, edges, method_evidence=None, manifest=None,
                             java_functions=None, native_functions=None, paths=None,
-                            static_features=None, elf=None, runtime_trace=None, fast=False):
+                            static_features=None, elf=None, fast=False):
     static_features = static_features or {}
+    if fast:
+        # Keep the quick path focused on the evidence needed for candidate
+        # routes.  Points-to, IR, JNI/state resolution, byte-range analysis,
+        # and other auxiliary passes are intentionally deferred to the full
+        # static analysis mode.
+        propagated_paths = propagate_static_candidates(
+            paths or [], {"resolved_aliases": 0}, method_evidence, functions
+        )
+        return {
+            "mode": "fast_static",
+            "points_to": {"mode": "fast_skipped", "resolved_aliases": 0},
+            "byte_flow": {
+                "paths": [],
+                "statistics": {"path_count": 0, "paths_with_byte_ranges": 0},
+                "mode": "fast_skipped",
+            },
+            "paths": propagated_paths,
+        }
     points_to = infer_points_to(method_evidence, functions, edges)
-    ir = (build_static_ir(functions, edges, method_evidence) if not fast else {
-        "schema_version": "1.0", "kind": "unified_instruction_ir",
-        "functions": [], "edges": [],
-        "statistics": {"function_count": 0, "edge_count": 0, "instruction_count": 0},
-        "mode": "fast_skipped",
-    })
+    ir = build_static_ir(functions, edges, method_evidence)
     registered_jni = resolve_registered_jni(java_functions or [], native_functions or [], method_evidence)
     icc = resolve_icc(manifest or {}, static_features, method_evidence)
     intent_extras = resolve_intent_extras(method_evidence, edges)
@@ -1727,21 +1734,8 @@ def analyze_advanced_static(functions, edges, method_evidence=None, manifest=Non
     buffer_flow = infer_buffer_string_flow(method_evidence, functions)
     constants = propagate_constants(method_evidence, functions)
     propagated_paths = propagate_static_candidates(paths or [], points_to, method_evidence, functions)
-    byte_flow = (analyze_byte_ranges(propagated_paths, method_evidence, functions, jni_values)
-                 if not fast else {
-                     "paths": [], "statistics": {"path_count": 0, "paths_with_byte_ranges": 0},
-                     "mode": "fast_skipped",
-                 })
+    byte_flow = analyze_byte_ranges(propagated_paths, method_evidence, functions, jni_values)
     propagated_paths = _merge_byte_flow_into_paths(propagated_paths, byte_flow)
-    runtime_validation = validate_runtime_trace(propagated_paths, runtime_trace)
-    for path, verified in zip(propagated_paths, runtime_validation.get("paths", [])):
-        flow = path.setdefault("data_flow", {})
-        flow["runtime_verified"] = bool(verified.get("runtime_verified"))
-        if flow["runtime_verified"]:
-            flow["data_flow_proven"] = True
-            flow["byte_proven"] = True
-            flow["proof_level"] = "concrete_runtime_bytes"
-            flow["runtime_matches"] = verified.get("matches", [])
     return {
         "ir": ir,
         "points_to": points_to,
@@ -1755,7 +1749,6 @@ def analyze_advanced_static(functions, edges, method_evidence=None, manifest=Non
         "buffer_string_flow": buffer_flow,
         "constant_propagation": constants,
         "byte_flow": byte_flow,
-        "runtime_validation": runtime_validation,
         "icc_resolution": icc,
         "intent_extras_resolution": intent_extras,
         "lifecycle_resolution": lifecycle,

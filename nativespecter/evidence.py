@@ -11,6 +11,72 @@ URL_RE = re.compile(r"https?://[^\s\"']+", re.IGNORECASE)
 STRING_RE = re.compile(r"\"([^\"]{1,300})\"")
 
 
+def _semantic_text(item, keys):
+    """Build small normalized text for cheap catalog classification."""
+    return " ".join(str(item.get(key, "")) for key in keys).lower().replace(
+        "-", "_"
+    ).replace(" ", "_")
+
+
+def classify_source_data(source):
+    """Return whether a source can plausibly provide data to a route.
+
+    Source inventories intentionally include lifecycle, bridge, metadata, and
+    implementation helpers.  A catalog match alone is therefore too broad
+    for candidate paths.  This classifier keeps real input/read/receive/data
+    producers while removing entry points, generic memory-copy helpers, and
+    process/timing control signals.  It is a semantic pre-filter, not proof
+    that bytes flow through the call graph.
+    """
+    text = _semantic_text(source, (
+        "api", "symbol", "category", "api_domain", "description",
+        "taint_parameter",
+    ))
+    api = str(source.get("api") or "").lower().replace("-", "_")
+    symbol = str(source.get("symbol") or "").lower().replace("-", "_")
+    category = str(source.get("category") or "").lower().replace("-", "_")
+
+    # These APIs can be present around a data path, but do not themselves
+    # produce application data.  Match the API leaf so ABI/JNI prefixes do not
+    # change the result (for example native:arm64:memcpy).
+    api_leaf = api.rsplit(".", 1)[-1].rsplit("/", 1)[-1]
+    symbol_leaf = symbol.rsplit(":", 1)[-1].rsplit("->", 1)[-1]
+    non_data_apis = {
+        "memcpy", "memmove", "memset", "memchr", "memcmp", "bcopy", "bzero",
+        "strcpy", "strncpy", "strcat", "strncat", "strcmp", "strncmp",
+        "strlen", "strnlen", "jni_onload", "registernatives", "register_natives",
+        "open_device", "socket", "connect", "close", "dup", "dup2", "fcntl",
+        "fork", "vfork", "clone", "wait", "waitpid", "waitid", "kill",
+        "raise", "abort", "_exit", "exit", "getpid", "getppid", "gettid",
+        "getuid", "geteuid", "getgid", "getegid", "clock_gettime",
+        "gettimeofday", "nanosleep", "sleep", "sched_yield", "sysconf",
+        "getpagesize", "getrlimit", "prlimit",
+    }
+    if api_leaf in non_data_apis or symbol_leaf in non_data_apis:
+        return False, "non_data_api"
+    if any(marker in symbol for marker in ("jni_onload", "registernatives")):
+        return False, "native_entrypoint"
+    if any(marker in category for marker in (
+        "native_entry_bridge", "native_method_entry", "callback_registration",
+        "process_identity", "process_control", "timing_source", "timing_context",
+    )):
+        return False, "control_or_entry_source"
+
+    data_markers = (
+        "read", "receiv", "input", "collect", "capture", "obtain", "query",
+        "extract", "enumerat", "monitor", "observ", "inspect", "database",
+        "filesystem", "file_", "_file", "media", "message", "record", "text",
+        "event", "buffer", "memory", "payload", "content", "credential", "token",
+        "cookie", "setting", "configuration", "identity", "metadata", "state",
+        "sensor", "location", "camera", "audio", "video", "clipboard", "network",
+        "telephony", "account", "contact", "notification", "shared_storage",
+        "taint_parameter", "data", "value", "result", "signal",
+    )
+    if any(marker in text for marker in data_markers):
+        return True, "data_producer_or_input"
+    return False, "no_data_source_semantics"
+
+
 def classify_sink_boundary(sink):
     """Classify whether a sink plausibly sends data outside the app.
 
@@ -325,7 +391,12 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
 
 
 def label_template(paths, sample_label=None, sample_class=None, sample_family=None):
-    """Create an unlabeled analyst-review sidecar without inventing labels."""
+    """Create compact sample metadata without inventing per-path labels.
+
+    A sample-level label does not prove that every candidate route is
+    malicious.  Per-path labels therefore stay out of the generated sidecar
+    until an analyst reviews them explicitly.
+    """
     label = sample_label or "unlabeled"
     training_sample = any(value is not None for value in (sample_label, sample_class, sample_family))
     return {
@@ -336,19 +407,6 @@ def label_template(paths, sample_label=None, sample_class=None, sample_family=No
         "sample_family": sample_family,
         "label_source": "user_supplied_cli" if training_sample else "unlabeled",
         "description": "Human verification labels for source-to-sink findings.",
-        "labels": [
-            {
-                "source": p.get("source", {}).get("symbol"),
-                "sink": p.get("sink", {}).get("symbol"),
-                "label": label,
-                "class": sample_class,
-                "family": sample_family,
-                "confidence": "user_supplied" if training_sample else "unreviewed",
-                "analyst": None,
-                "reason": None,
-            }
-            for p in paths
-        ],
     }
 
 

@@ -81,13 +81,51 @@ If Ghidra is unavailable or too slow, Java/Dex and ELF-symbol analysis still com
 nativespecter analyze ./app.apk --no-ghidra --out ./results
 ```
 
+For a lightweight static candidate-path report, use fast mode. It still runs
+Ghidra for native function and call-edge recovery, but exports a compact graph
+without instruction streams, skips expensive auxiliary passes, and omits
+detailed graph/report artifacts. Use `--no-ghidra` as the fastest symbol-only
+option when native recovery is not needed:
+
+```bash
+nativespecter analyze ./app.apk --fast --out ./results
+```
+
+Candidate paths are restricted to routes whose source can plausibly provide
+data and whose sink is classified as an external data exit or exfiltration
+channel. Entry points, process/timing controls, and generic memory-copy
+helpers remain in the complete findings report but do not create candidate
+routes. Use `--max-paths N` only when you want an explicit output limit;
+without it, all semantic matches are retained.
+Fast mode selects the shortest route for each matching source/sink pair, while
+full mode retains detailed analysis and the 12-hop safety cutoff.
+
+To inspect the emitted routes grouped by sink behavior category:
+
+```bash
+nativespecter paths ./results/modular/analysis/analysis.json --by-category
+```
+
+Use `--by-api` for sink-API groups, or combine both options for category →
+API groups:
+
+```bash
+nativespecter paths ./results/modular/analysis/analysis.json --by-api
+nativespecter paths ./results/modular/analysis/analysis.json --by-category --by-api
+```
+
 ## Fixed APK outputs
 
 The output directory always uses these names:
 
+Fast mode writes a compact subset: `analysis.json`, source/sink findings,
+candidate paths, labels, manifest, summary, features, and provenance. The
+detailed IR, points-to, graph, and auxiliary reports are emitted only by the
+full analysis mode.
+
 ```text
-analysis.json       Complete analysis with one shortest route per source/sink pair.
-labels.json         Unlabeled analyst-review sidecar for human malware/benign decisions.
+analysis.json       Compact or detailed analysis with semantic candidate routes.
+labels.json         Sample-level training metadata; no placeholder per-path labels.
 suspicous_source_to_sink.dot
                     Graphviz graph of the minimal suspicious routes.
 suspicous_source_to_sink.html
@@ -107,7 +145,7 @@ jni_bridges.json          Resolved and unresolved JNI evidence.
 external_boundaries.json  Sink boundary/channel classifications.
 summary.json              Compact analysis summary.
 errors.json               Recoverable backend and Ghidra errors.
-provenance.json           Input hash, runtime, backend, and timestamp.
+provenance.json           Input hash, Python/platform, backend, and timestamp.
 ir.json                   Normalized IR-like functions, operations, and invocations.
 points_to.json            Register aliases and abstract allocation summaries.
 registered_jni.json       RegisterNatives evidence and method mappings.
@@ -149,10 +187,13 @@ nativespecter graph ./results/modular/analysis/analysis.json --format html --out
 nativespecter graph ./results/modular/analysis/analysis.json --format dot --out graph.dot
 ```
 
-The path search defaults to a maximum path length of 12 edges and 500 paths:
+Candidate paths are limited to sinks classified as external data exits or
+exfiltration channels. Fast mode selects one shortest deterministic route per
+matching pair; full mode keeps detailed bounded route enumeration. Set an
+analysis limit explicitly when needed:
 
 ```bash
-nativespecter paths ./results/modular/analysis/analysis.json --max-paths 1000 --cutoff 20
+nativespecter analyze ./app.apk --fast --max-paths 100 --out ./results
 ```
 
 ## Analyze an ELF directly

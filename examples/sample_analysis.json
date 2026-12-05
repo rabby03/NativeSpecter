@@ -79,8 +79,7 @@
         "send_payload",
         "send"
       ],
-      "classification": "candidate_call_path",
-      "data_flow_proven": false
+      "classification": "candidate_call_path"
     }
   ],
   "limitations": [

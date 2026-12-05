@@ -32,6 +32,27 @@ def test_candidate_path():
     assert paths[0]["data_flow_supported"] is True
 
 
+def test_data_source_filter_removes_control_only_sources():
+    functions = [{"name": "clock_gettime"}, {"name": "read"}, {"name": "send"}]
+    edges = [
+        {"caller": "clock_gettime", "callee": "send"},
+        {"caller": "read", "callee": "send"},
+    ]
+    findings = [
+        {"kind": "source", "symbol": "clock_gettime", "api": "clock_gettime",
+         "category": "timing_context", "description": "Reads timing state"},
+        {"kind": "source", "symbol": "read", "api": "read",
+         "category": "generic_input", "description": "Reads bytes"},
+        {"kind": "sink", "symbol": "send", "api": "send",
+         "category": "network_output"},
+    ]
+    graph = build_call_graph(functions, edges)
+    paths = candidate_source_sink_paths(
+        graph, findings, require_data_exit=True, require_data_source=True,
+    )
+    assert [path["source"]["symbol"] for path in paths] == ["read"]
+
+
 def test_all_api_boundary_directions_are_supported():
     cases = [
         ("java_source", "java_sink", "java_api_to_java_api"),
