@@ -1,6 +1,7 @@
 import json
 
 from nativespecter.evidence import classify_sink_boundary, enrich_paths
+from nativespecter.inventory import load_inventory
 
 
 def test_explicit_network_output_is_external():
@@ -31,6 +32,20 @@ def test_inventory_contains_feasible_network_sinks():
     with open("nativespecter/data/sinks.json", encoding="utf-8") as stream:
         sinks = json.load(stream)
     assert any(classify_sink_boundary(sink)[0] for sink in sinks)
+
+
+def test_inventory_normalizes_only_semantic_sink_boundaries():
+    sinks = {sink["api"]: sink for sink in load_inventory("sinks")}
+    assert sinks["Java_AdNetwork_request"]["boundary"] == "network_output"
+    assert sinks["Java_Context_sendBroadcast"]["boundary"] == "broadcast_output"
+    assert sinks["Java_Spyware_SmsSend"]["boundary"] == "telephony_output"
+    assert sinks["Java_FileOutputStream_write"]["boundary"] == "private_file"
+    assert sinks["Java_WebView_load_ad_content"]["boundary"] == "network_input"
+    assert all(sink.get("boundary") for sink in sinks.values())
+
+    with open("nativespecter/data/sinks.json", encoding="utf-8") as stream:
+        catalog = json.load(stream)
+    assert all(sink.get("boundary") for sink in catalog)
 
 
 def test_path_keeps_sink_boundary_metadata():

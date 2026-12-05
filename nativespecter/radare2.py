@@ -1,0 +1,167 @@
+"""Compact Radare2 native call-graph extraction."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from pathlib import Path
+
+from .cache_utils import sha256_file
+
+
+def _number(value):
+    if isinstance(value, int):
+        return value
+    try:
+        return int(str(value), 0)
+    except (TypeError, ValueError):
+        return None
+
+
+def _name(value):
+    value = str(value or "")
+    for prefix in ("sym.imp.", "sym.", "fcn."):
+        if value.startswith(prefix):
+            return value[len(prefix):]
+    return value
+
+
+def _json(r2, command, default):
+    try:
+        value = r2.cmdj(command)
+    except Exception:
+        return default
+    return value if value is not None else default
+
+
+def analyze_radare2(binary_path, fast=True, cache_dir=None):
+    """Return a small native report or ``(None, reason)``."""
+    if shutil.which("r2") is None:
+        return None, "radare2 executable not found"
+    try:
+        import r2pipe
+    except ImportError:
+        return None, "r2pipe is not installed"
+
+    binary_path = Path(binary_path).resolve()
+    cache_path = None
+    if cache_dir:
+        mode = "fast" if fast else "full"
+        cache_path = Path(cache_dir).resolve() / f"{sha256_file(binary_path)}.{mode}.json"
+        try:
+            if cache_path.is_file():
+                with cache_path.open(encoding="utf-8") as stream:
+                    cached = json.load(stream)
+                if isinstance(cached, dict) and cached.get("schema_version") == "1.0":
+                    cached["input"] = str(binary_path)
+                    return cached, None
+        except (OSError, ValueError, TypeError):
+            # A partial/old cache must never prevent a fresh native scan.
+            pass
+    try:
+        r2 = r2pipe.open(str(binary_path), flags=["-2"])
+    except Exception as exc:
+        return None, f"could not open Radare2: {exc}"
+
+    try:
+        r2.cmd("e scr.color=false")
+        r2.cmd("aa; aac" if fast else "aaa")
+        imports = _json(r2, "iij", [])
+        symbols = _json(r2, "isj", [])
+        recovered = _json(r2, "aflj", [])
+        address_to_name = {}
+        import_names = set()
+        for item in imports:
+            if not isinstance(item, dict):
+                continue
+            name = _name(item.get("name"))
+            if not name:
+                continue
+            import_names.add(name)
+            for key in ("plt", "vaddr", "offset", "addr"):
+                address = _number(item.get(key))
+                if address is not None:
+                    address_to_name[address] = name
+
+        functions = {}
+        for item in recovered + symbols:
+            if not isinstance(item, dict):
+                continue
+            name = _name(item.get("name") or item.get("realname"))
+            if not name:
+                continue
+            address = next((_number(item.get(key)) for key in ("offset", "vaddr", "addr")
+                            if _number(item.get(key)) is not None), None)
+            functions.setdefault(name, {
+                "name": name, "language": "native",
+                "api_type": "native_or_legacy", "address": address,
+            })
+            if address is not None:
+                address_to_name.setdefault(address, name)
+        for name in sorted(import_names):
+            functions.setdefault(name, {
+                "name": name, "language": "native",
+                "api_type": "native_or_legacy", "is_external": True,
+            })
+
+        edges = []
+        edge_keys = set()
+        for function in list(functions.values()):
+            address = function.get("address")
+            if address is None:
+                continue
+            disassembly = _json(r2, f"pdfj @ {address}", {})
+            operations = disassembly.get("ops", []) if isinstance(disassembly, dict) else []
+            hints = []
+            for operation in operations:
+                if not isinstance(operation, dict):
+                    continue
+                text = str(operation.get("opcode") or operation.get("disasm") or "")
+                lowered = text.lower()
+                if any(marker in lowered for marker in (
+                    "registernatives", "jninativemethod", "callmethod",
+                    "getmethodid", "getstaticmethodid", "jnionload",
+                )):
+                    hints.append(text)
+                if operation.get("type") not in {"call", "rcall"} and not lowered.startswith(("call ", "bl ", "blx ")):
+                    continue
+                target = next((_number(operation.get(key)) for key in ("jump", "ptr", "refptr")
+                               if _number(operation.get(key)) is not None), None)
+                callee = address_to_name.get(target)
+                if not callee or callee == function["name"]:
+                    continue
+                key = (function["name"], callee)
+                if key in edge_keys:
+                    continue
+                edge_keys.add(key)
+                edges.append({
+                    "caller": function["name"], "callee": callee,
+                    "kind": "native_call", "language": "native",
+                    "resolution": "radare2_direct_call",
+                })
+            if hints:
+                function["instructions"] = sorted(set(hints))
+
+        report = {
+            "schema_version": "1.0", "input": str(binary_path), "backend": "radare2",
+            "native_backend": "radare2", "functions": list(functions.values()),
+            "edges": edges, "findings": [],
+        }
+        if cache_path:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache_path.with_name(f".{cache_path.name}.{os.getpid()}.tmp")
+            try:
+                with temporary.open("w", encoding="utf-8") as stream:
+                    json.dump(report, stream, separators=(",", ":"))
+                temporary.replace(cache_path)
+            finally:
+                temporary.unlink(missing_ok=True)
+        return report, None
+    except Exception as exc:
+        return None, f"Radare2 analysis failed: {type(exc).__name__}: {exc}"
+    finally:
+        try:
+            r2.quit()
+        except Exception:
+            pass

@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Export readable candidate-path evidence from an analysis and prediction."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from nativespecter.inventory import load_inventory
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--analysis", required=True, type=Path)
+    parser.add_argument("--prediction", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+
+    analysis = json.loads(args.analysis.read_text(encoding="utf-8"))
+    prediction = json.loads(args.prediction.read_text(encoding="utf-8"))
+    scored = prediction.get("path_scores", [])
+    original = analysis.get("candidate_paths", [])
+    by_nodes = {tuple(path.get("nodes", [])): path for path in original}
+    catalog = {}
+    for kind in ("sources", "sinks"):
+        for item in load_inventory(kind):
+            catalog[item.get("api")] = item
+
+    paths = []
+    for item in scored:
+        evidence = item.get("data_flow", {}) or {}
+        boundary = item.get("boundary_evidence", {}) or {}
+        source = item.get("source", {}) or {}
+        sink = item.get("sink", {}) or {}
+        original_path = by_nodes.get(tuple(item.get("nodes", [])), {})
+        source_catalog = catalog.get(source.get("api"), {})
+        sink_catalog = catalog.get(sink.get("api"), {})
+        paths.append({
+            "path_id": item.get("path_id"),
+            "model_malicious": bool(item.get("malicious", False)),
+            "malicious_probability": item.get("malicious_probability"),
+            "nodes": item.get("nodes", []),
+            "hops": max(0, len(item.get("nodes", [])) - 1),
+            "source": {
+                "api": source.get("api"),
+                "symbol": source.get("symbol"),
+                "category": source.get("category"),
+                "description": source.get("description") or original_path.get("source", {}).get("description") or source_catalog.get("description"),
+            },
+            "sink": {
+                "api": sink.get("api"),
+                "symbol": sink.get("symbol"),
+                "category": sink.get("category"),
+                "description": sink.get("description") or original_path.get("sink", {}).get("description") or sink_catalog.get("description"),
+            },
+            "data_leaves_app": boundary.get("data_leaves_app"),
+            "channel": boundary.get("channel"),
+            "potential_exfiltration": evidence.get("potential_exfiltration"),
+            "data_flow_candidate": evidence.get("data_flow_candidate"),
+            "evidence_level": evidence.get("evidence_level"),
+            "proof_level": evidence.get("proof_level"),
+        })
+
+    report = {
+        "input": analysis.get("input"),
+        "verdict": prediction.get("verdict"),
+        "malware_probability": prediction.get("probability"),
+        "candidate_path_count": prediction.get("candidate_path_count", len(paths)),
+        "model_malicious_path_count": sum(path["model_malicious"] for path in paths),
+        "paths": paths,
+        "note": "These are static candidate routes; data_leaves_app indicates inferred boundary behavior, not runtime proof.",
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"wrote {args.output} ({len(paths)} paths)")
+
+
+if __name__ == "__main__":
+    main()

@@ -154,7 +154,7 @@ def test_dynamic_loading_resolves_library_literal_and_dlsym_symbol():
         {"Lx/A;->load()V": {"instructions": [
             'System.loadLibrary "foo"', 'dlsym "native_entry"'
         ]}},
-        [{"name": "native:arm64:libfoo.so:native_entry", "language": "native"},
+        [{"name": "libfoo.so:native_entry", "language": "native"},
          {"name": "native_entry", "language": "native"}],
     )
     use = result["dynamic_loading"]["uses"][0]

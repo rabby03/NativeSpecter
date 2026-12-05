@@ -37,3 +37,13 @@ def test_java_descriptor_and_jni_mangled_names_match():
     assert match_symbol("Landroid/provider/Settings$Secure;->getString", sources)
     assert match_symbol("android.provider.Settings$Secure.getLong", sources)
     assert match_symbol("Java_android_provider_Settings_00024Secure_getString", sources)
+
+
+def test_fully_qualified_java_network_output_matches():
+    sinks = load_inventory("sinks")
+    assert [(item["api"], item["boundary"]) for item in match_symbol(
+        "Ljava/net/HttpURLConnection;->getOutputStream()Ljava/io/OutputStream;",
+        sinks,
+    )] == [("Java_HttpURLConnection_output", "network_output")]
+    assert match_symbol("java.net.HttpURLConnection.getOutputStream", sinks)
+    assert match_symbol("Ljava/net/HttpURLConnection;->connect()V", sinks)

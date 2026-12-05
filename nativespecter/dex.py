@@ -117,8 +117,10 @@ def analyze_dex(apk_path, output_dir, cache_dir=None, write_output=True):
         edges.append({
             "caller": method_symbol(caller),
             "callee": method_symbol(callee),
+            "kind": "java_call",
             "site": str(attrs.get("offset", "")),
             "language": "java",
+            "resolution": "androguard_call_graph",
         })
 
     result = {

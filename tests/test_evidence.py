@@ -13,12 +13,12 @@ def test_source_classifier_keeps_real_data_inputs():
 def test_source_classifier_rejects_entrypoints_and_copy_helpers():
     assert classify_source_data({
         "api": "JNI_Spyware_NativeEntryPoint",
-        "symbol": "native:arm64:JNI_OnLoad",
+        "symbol": "libstealer.so:JNI_OnLoad",
         "category": "spyware_native_entry_bridge",
     }) == (False, "non_data_api")
     assert classify_source_data({
         "api": "Native_SmsSurveillance_PduInput",
-        "symbol": "native:arm64:memcpy",
+        "symbol": "libstealer.so:memcpy",
         "category": "sms_surveillance_native_pdu_source",
     }) == (False, "non_data_api")
 

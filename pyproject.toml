@@ -7,14 +7,17 @@ name = "nativespecter"
 version = "0.2.0"
 description = "Native Android ELF analysis: symbols, call graphs, source/sink candidates and HTML export"
 requires-python = ">=3.9"
-dependencies = ["networkx>=3.0"]
+dependencies = []
 
 [project.optional-dependencies]
 elf = ["pyelftools>=0.30"]
+native = ["pyelftools>=0.30", "r2pipe>=1.8.0"]
 html = ["pyvis>=0.3.2"]
 test = ["pytest>=7.0"]
 apk = ["androguard>=4.1.0"]
-all = ["pyelftools>=0.30", "pyvis>=0.3.2", "pytest>=7.0", "androguard>=4.1.0"]
+ml = ["torch>=2.0"]
+explain = ["transformers>=4.40", "sentencepiece>=0.1.99"]
+all = ["pyelftools>=0.30", "r2pipe>=1.8.0", "pyvis>=0.3.2", "pytest>=7.0", "androguard>=4.1.0"]
 
 [project.scripts]
 nativespecter = "nativespecter.cli:main"

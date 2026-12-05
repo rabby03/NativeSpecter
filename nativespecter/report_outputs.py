@@ -26,6 +26,30 @@ def _copy_if_present(source, target):
         shutil.copy2(source, target)
 
 
+_FAST_OUTPUT_FILES = {
+    Path("modular/analysis/analysis.json"),
+    Path("modular/findings/source_sink.json"),
+    Path("modular/training/labels.json"),
+}
+
+
+def prune_fast_output(output_dir):
+    """Remove generated fast-scan artifacts that are not model inputs."""
+    output_dir = Path(output_dir)
+    if not output_dir.exists():
+        return
+    for path in sorted(output_dir.rglob("*"), key=lambda item: len(item.parts), reverse=True):
+        relative = path.relative_to(output_dir)
+        if path.is_file() or path.is_symlink():
+            if relative not in _FAST_OUTPUT_FILES:
+                path.unlink(missing_ok=True)
+        elif path.is_dir():
+            try:
+                path.rmdir()
+            except OSError:
+                pass
+
+
 _GRAPH_INSTRUCTION_KEYS = {"instruction", "instructions", "instruction_addresses"}
 
 
@@ -55,7 +79,7 @@ def _group_findings_by_api_and_symbol(findings):
         api = finding.get("api") or "<unknown_api>"
         original_symbol = finding.get("symbol") or "<unknown_symbol>"
         symbol = original_symbol
-        if isinstance(symbol, str) and symbol.startswith("native:") and ":" in symbol[7:]:
+        if isinstance(symbol, str) and ":" in symbol and symbol.split(":", 1)[0].lower().endswith(".so"):
             symbol = symbol.rsplit(":", 1)[-1]
         api_group = grouped.setdefault(str(api), {})
         item = api_group.get(str(symbol))
@@ -244,7 +268,7 @@ def _caller_callee_views(result):
 
 
 def write_extended_outputs(result, output_dir, native_reports=None, compact=False):
-    """Write derived artifacts, with an intentionally small ``--fast`` view."""
+    """Write derived artifacts, with an intentionally small default view."""
     output_dir = Path(output_dir)
     modular_dir = output_dir / "modular"
     analysis_dir = modular_dir / "analysis"
@@ -259,31 +283,11 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
     manifest = result.get("manifest", {"permissions": [], "components": []})
 
     if compact:
-        # These are generated detail views.  Remove stale copies when a
-        # previously full output directory is reused for a fast scan.
-        obsolete_analysis = (
-            "ir.json", "points_to.json", "icc_resolution.json",
-            "intent_extras_resolution.json", "lifecycle_resolution.json",
-            "reflection_resolution.json", "dynamic_loading_resolution.json",
-            "native_operations.json", "android_context.json", "android_framework.json",
-            "registered_jni.json", "jni_state_bindings.json", "jni_value_transfers.json",
-            "native_side_effects.json", "indirect_calls.json", "dispatch_targets.json",
-            "cross_language_flow.json", "buffer_string_flow.json",
-            "constant_propagation.json", "byte_flow.json", "functions.json",
-            "edges.json", "jni.json", "lifecycle.json", "icc.json", "flow.json",
-            "runtime_validation.json",
-        )
-        for name in obsolete_analysis:
-            (analysis_dir / name).unlink(missing_ok=True)
-        for name in (
-            "graph.json", "graph_caller_callee.json", "graph.dot", "graph.html",
-            "suspicous_source_to_sink.dot", "suspicous_source_to_sink.html",
-        ):
-            (graphs_dir / name).unlink(missing_ok=True)
-        (output_dir / "ghidra_graph.json").unlink(missing_ok=True)
-        (findings_dir / "source_sink_caller_callee.json").unlink(missing_ok=True)
-        (java_dir / "java_graph.json").unlink(missing_ok=True)
-        (java_dir / "jni_bridges.json").unlink(missing_ok=True)
+        # analysis.json, source_sink.json, and labels.json were written by the
+        # APK analyzer immediately before this function. Everything else is
+        # redundant for graph classification, path scoring, and explanation.
+        prune_fast_output(output_dir)
+        return
 
     def write_findings_outputs():
         defaults, aliases, profiles, grouped_findings = _compact_grouped_findings(
@@ -481,15 +485,14 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
     })
     for report in native_reports:
         source_dir = Path(report.get("input", "")).parent
-        library_name = Path(report.get("input", "native")).stem
-        abi = source_dir.name
-        # Keep only backend evidence per ABI.  All derived analysis is emitted
-        # once from the unified APK result above.
+        library_name = Path(report.get("input", "native")).name
+        # Keep only backend evidence per library. All derived analysis is
+        # emitted once from the unified APK result above.
         for name in (("elf.json",) if compact else ("elf.json", "ghidra_graph.json")):
             source = source_dir / name
-            target = output_dir / "modular" / "native" / abi / library_name / name
+            target = output_dir / "modular" / "native" / library_name / name
             if source.resolve() != target.resolve():
                 _copy_if_present(source, target)
         if compact:
             (source_dir / "ghidra_graph.json").unlink(missing_ok=True)
-            (output_dir / "modular" / "native" / abi / library_name / "ghidra_graph.json").unlink(missing_ok=True)
+            (output_dir / "modular" / "native" / library_name / "ghidra_graph.json").unlink(missing_ok=True)

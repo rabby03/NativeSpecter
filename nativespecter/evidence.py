@@ -38,7 +38,7 @@ def classify_source_data(source):
 
     # These APIs can be present around a data path, but do not themselves
     # produce application data.  Match the API leaf so ABI/JNI prefixes do not
-    # change the result (for example native:arm64:memcpy).
+    # change the result (for example libfoo.so:memcpy).
     api_leaf = api.rsplit(".", 1)[-1].rsplit("/", 1)[-1]
     symbol_leaf = symbol.rsplit(":", 1)[-1].rsplit("->", 1)[-1]
     non_data_apis = {
@@ -93,6 +93,15 @@ def classify_sink_boundary(sink):
     connection = boundary == "network_connection" or api in {"connect", "socket", "socket_connect"}
     if connection and boundary != "network_output":
         return False, "network_connection"
+    # An explicit non-external boundary must override broad catalog words
+    # such as ``output`` or ``exfiltration`` in a family description.
+    if boundary in {
+        "network_input", "network_control", "private_file", "shared_memory",
+        "ipc_control", "clipboard_control", "telephony_control", "file_control",
+        "process_persistence", "process_execution", "code_execution",
+        "jni_bridge", "device_output", "device_control", "internal",
+    }:
+        return False, boundary
     explicit_channels = {
         "network_output": "network_output",
         "ipc_output": "ipc_or_binder",
@@ -103,6 +112,7 @@ def classify_sink_boundary(sink):
         "public_file": "shared_or_public_storage",
         "external_share": "external_share",
         "peripheral_output": "bluetooth_nfc_usb",
+        "notification_output": "system_notification_or_log",
     }
     if boundary in explicit_channels:
         return True, explicit_channels[boundary]

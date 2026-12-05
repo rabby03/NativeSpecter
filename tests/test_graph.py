@@ -5,9 +5,9 @@ def test_unified_graph_preserves_languages_and_classifies_jni_boundaries():
     result = build_unified_graph(
         [
             {"name": "Lx/A;->run()V", "language": "java", "api_type": "java_code"},
-            {"name": "native:arm64:Java_x_A_run", "language": "native", "api_type": "native_or_legacy"},
+            {"name": "libfoo.so:Java_x_A_run", "language": "native", "api_type": "native_or_legacy"},
         ],
-        [{"caller": "Lx/A;->run()V", "callee": "native:arm64:Java_x_A_run",
+        [{"caller": "Lx/A;->run()V", "callee": "libfoo.so:Java_x_A_run",
           "kind": "jni_bridge", "direction": "java_to_native", "confidence": "high"}],
     )
     assert result["kind"] == "unified_java_native_semantic_graph"
@@ -51,6 +51,43 @@ def test_data_source_filter_removes_control_only_sources():
         graph, findings, require_data_exit=True, require_data_source=True,
     )
     assert [path["source"]["symbol"] for path in paths] == ["read"]
+
+
+def test_data_sink_filter_keeps_local_persistence_without_external_boundary():
+    functions = [{"name": "camera_read"}, {"name": "wrapper"}, {"name": "write_file"}]
+    edges = [
+        {"caller": "wrapper", "callee": "camera_read"},
+        {"caller": "wrapper", "callee": "write_file"},
+    ]
+    findings = [
+        {"kind": "source", "symbol": "camera_read", "api": "camera_read"},
+        {"kind": "sink", "symbol": "write_file", "api": "Java_FileOutputStream_write",
+         "category": "java_file_persistence"},
+    ]
+    graph = build_call_graph(functions, edges)
+    paths = candidate_source_sink_paths(
+        graph, findings, require_data_source=True, require_data_sink=True,
+    )
+    assert len(paths) == 1
+    assert paths[0]["nodes"] == ["camera_read", "wrapper", "write_file"]
+
+
+def test_boundary_filter_excludes_private_persistence_from_exit_candidates():
+    functions = [{"name": "camera_read"}, {"name": "wrapper"}, {"name": "write_file"}]
+    edges = [
+        {"caller": "wrapper", "callee": "camera_read"},
+        {"caller": "wrapper", "callee": "write_file"},
+    ]
+    findings = [
+        {"kind": "source", "symbol": "camera_read", "api": "camera_read"},
+        {"kind": "sink", "symbol": "write_file", "api": "Java_FileOutputStream_write",
+         "category": "java_file_persistence", "boundary": "private_file"},
+    ]
+    paths = candidate_source_sink_paths(
+        build_call_graph(functions, edges), findings,
+        require_data_exit=True, require_data_source=True, require_data_sink=True,
+    )
+    assert paths == []
 
 
 def test_all_api_boundary_directions_are_supported():
@@ -100,3 +137,54 @@ def test_minimal_source_sink_paths_deduplicates_routes():
     assert len(result) == 2
     assert result[0]["nodes"] == ["source", "context", "sink"]
     assert result[1]["nodes"] == ["source2", "sink"]
+
+
+def test_default_path_search_has_no_hop_cutoff():
+    # The source is a callee of the shared caller.  The logical route then
+    # follows a long caller-to-callee chain to the sink.  This is deliberately
+    # longer than the old 12-hop default.
+    functions = [{"name": "source"}, {"name": "sink"}]
+    edges = [{"caller": "context", "callee": "source"}]
+    previous = "context"
+    for index in range(13):
+        current = f"method_{index}"
+        edges.append({"caller": previous, "callee": current})
+        previous = current
+    edges.append({"caller": previous, "callee": "sink"})
+    graph = build_call_graph(functions + [{"name": edge["caller"]} for edge in edges], edges)
+    findings = [
+        {"kind": "source", "symbol": "source", "api": "source"},
+        {"kind": "sink", "symbol": "sink", "api": "send", "category": "network_output"},
+    ]
+
+    paths = candidate_source_sink_paths(graph, findings, max_paths=None)
+
+    assert len(paths) == 1
+    assert paths[0]["nodes"][0] == "source"
+    assert paths[0]["nodes"][-1] == "sink"
+    assert len(paths[0]["nodes"]) - 1 > 12
+
+
+def test_default_search_selects_shortest_route_deterministically():
+    functions = [{"name": name} for name in
+                 ("source", "short", "short_tail", "long", "long_a", "long_b", "sink")]
+    edges = [
+        {"caller": "short", "callee": "source"},
+        {"caller": "short", "callee": "short_tail"},
+        {"caller": "short_tail", "callee": "sink"},
+        {"caller": "long", "callee": "source"},
+        {"caller": "long", "callee": "long_a"},
+        {"caller": "long_a", "callee": "long_b"},
+        {"caller": "long_b", "callee": "sink"},
+    ]
+    findings = [
+        {"kind": "source", "symbol": "source", "api": "source"},
+        {"kind": "sink", "symbol": "sink", "api": "send", "category": "network_output"},
+    ]
+
+    paths = candidate_source_sink_paths(
+        build_call_graph(functions, edges), findings, max_paths=None,
+    )
+
+    assert len(paths) == 1
+    assert paths[0]["nodes"] == ["source", "short", "short_tail", "sink"]

@@ -1,4 +1,5 @@
-import networkx as nx
+from collections import defaultdict, deque
+
 from .evidence import (classify_sink_boundary, classify_sink_data_flow,
                        classify_source_data)
 
@@ -27,8 +28,72 @@ def function_location(item, fallback_file=None, fallback_container=None):
         "container": str(container) if container else None,
     }
 
-def build_call_graph(functions, edges):
-    graph = nx.DiGraph()
+class LightweightCallGraph:
+    """Small directed call graph backed only by Python adjacency maps."""
+
+    def __init__(self):
+        self.nodes = {}
+        self.successors = defaultdict(set)
+        self.predecessors = defaultdict(set)
+        self._edge_data = {}
+
+    def add_node(self, name, **attrs):
+        self.nodes.setdefault(name, {}).update(attrs)
+        self.successors.setdefault(name, set())
+        self.predecessors.setdefault(name, set())
+
+    def add_edge(self, caller, callee, **attrs):
+        self.add_node(caller)
+        self.add_node(callee)
+        self.successors[caller].add(callee)
+        self.predecessors[callee].add(caller)
+        self._edge_data.setdefault((caller, callee), {}).update(attrs)
+
+    def edges(self, data=False):
+        records = []
+        for caller, callee in sorted(self._edge_data):
+            if data:
+                records.append((caller, callee, self._edge_data[(caller, callee)]))
+            else:
+                records.append((caller, callee))
+        return records
+
+    def reverse(self):
+        graph = LightweightCallGraph()
+        for name, attrs in self.nodes.items():
+            graph.add_node(name, **attrs)
+        for caller, callee, attrs in self.edges(data=True):
+            graph.add_edge(callee, caller, **attrs)
+        return graph
+
+    def subgraph(self, selected):
+        selected = set(selected)
+        graph = LightweightCallGraph()
+        for name in sorted(selected):
+            if name in self.nodes:
+                graph.add_node(name, **self.nodes[name])
+        for caller, callee, attrs in self.edges(data=True):
+            if caller in selected and callee in selected:
+                graph.add_edge(caller, callee, **attrs)
+        return graph
+
+    def __contains__(self, name):
+        return name in self.nodes
+
+    def __bool__(self):
+        return bool(self.nodes)
+
+    def __len__(self):
+        return len(self.nodes)
+
+
+def build_call_graph(functions, edges, lightweight=True):
+    """Build the call graph with compact adjacency maps.
+
+    ``lightweight`` remains accepted for caller compatibility; the project no
+    longer depends on a graph framework for either fast or full analysis.
+    """
+    graph = LightweightCallGraph()
     for fn in functions or []:
         if isinstance(fn, str):
             fn = {"name": fn}
@@ -54,6 +119,96 @@ def build_call_graph(functions, edges):
     return graph
 
 
+def _predecessors(graph, node):
+    return graph.predecessors.get(node, ())
+
+
+def _bfs_to_callers(graph, start):
+    """Return a parent map from a callee to every reachable caller.
+
+    Keeping one parent per node has the same shortest-path behavior as storing
+    a complete list for every node, but avoids copying and retaining O(V^2)
+    path prefixes on large APK call graphs.  The actual route is reconstructed
+    only for the winning source/sink pair.
+    """
+    parents = {start: None}
+    queue = deque([start])
+    while queue:
+        node = queue.popleft()
+        for caller in sorted(_predecessors(graph, node)):
+            if caller in parents:
+                continue
+            parents[caller] = node
+            queue.append(caller)
+    return parents
+
+
+def _reconstruct_bfs_path(parents, target):
+    """Reconstruct start -> target from a caller-BFS parent map."""
+    if target not in parents:
+        return None
+    path = []
+    node = target
+    while node is not None:
+        path.append(node)
+        node = parents[node]
+    path.reverse()
+    return path
+
+
+def _reachable(adjacency, start):
+    reached = {start}
+    queue = deque([start])
+    while queue:
+        node = queue.popleft()
+        for neighbor in sorted(adjacency.get(node, ())):
+            if neighbor not in reached:
+                reached.add(neighbor)
+                queue.append(neighbor)
+    return reached
+
+
+def _all_simple_paths(adjacency, start, target, cutoff=None):
+    """Yield simple paths using an adjacency map and an optional hop limit."""
+    path = [start]
+    visited = {start}
+
+    def visit(node):
+        if node == target:
+            yield list(path)
+            return
+        if cutoff is not None and len(path) - 1 >= cutoff:
+            return
+        for neighbor in sorted(adjacency.get(node, ())):
+            if neighbor in visited:
+                continue
+            visited.add(neighbor)
+            path.append(neighbor)
+            yield from visit(neighbor)
+            path.pop()
+            visited.remove(neighbor)
+
+    yield from visit(start)
+
+
+def _connected_components(nodes, edges):
+    adjacency = defaultdict(set)
+    for node in nodes:
+        adjacency[node]
+    for edge in edges:
+        caller, callee = edge["caller"], edge["callee"]
+        adjacency[caller].add(callee)
+        adjacency[callee].add(caller)
+    remaining = set(adjacency)
+    count = 0
+    while remaining:
+        count += 1
+        start = next(iter(remaining))
+        component = _reachable(adjacency, start)
+        remaining.difference_update(component)
+    return count
+
+
 def build_unified_graph(functions, edges, fallback_file=None, fallback_container=None):
     """Build the canonical Java/native semantic graph.
 
@@ -67,8 +222,10 @@ def build_unified_graph(functions, edges, fallback_file=None, fallback_container
         name = item.get("name") or item.get("symbol") or item.get("api")
         if not name:
             continue
+        name_text = str(name)
         language = item.get("language", item.get("lang")) or (
-            "native" if str(name).startswith("native:") else "java" if str(name).startswith("L") else "unknown"
+            "native" if ":" in name_text and name_text.split(":", 1)[0].lower().endswith(".so")
+            else "java" if name_text.startswith("L") else "unknown"
         )
         location = function_location(item, fallback_file, fallback_container)
         record = {
@@ -139,12 +296,6 @@ def build_unified_graph(functions, edges, fallback_file=None, fallback_container
                                         "object_identity", "value_transfer"}},
         })
 
-    graph = nx.DiGraph()
-    for node, record in node_records.items():
-        graph.add_node(node, **record)
-    for edge in edge_records.values():
-        graph.add_edge(edge["caller"], edge["callee"], **edge)
-
     boundary_edges = [edge for edge in edge_records.values() if edge["boundary"]]
     language_counts = {}
     for record in node_records.values():
@@ -166,24 +317,32 @@ def build_unified_graph(functions, edges, fallback_file=None, fallback_container
             "boundary_edge_count": len(boundary_edges),
             "language_counts": language_counts,
             "edge_kind_counts": kind_counts,
-            "connected_components": nx.number_weakly_connected_components(graph) if graph else 0,
+            "connected_components": _connected_components(node_records, edge_records.values()),
         },
     }
 
-def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500,
-                                minimal_only=False, require_data_exit=False,
-                                require_data_source=False):
-    """Enumerate bounded unique simple candidate routes between matched APIs.
+def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=500,
+                                minimal_only=True, require_data_exit=False,
+                                require_data_source=False, require_data_sink=False):
+    """Find deterministic candidate routes between matched APIs.
 
-    ``cutoff`` and ``max_paths`` keep path search bounded by default.  Pass
-    ``None`` explicitly when an offline consumer truly needs exhaustive
-    enumeration.
-    ``minimal_only`` is the bounded fast-mode variant.  It computes one
-    shortest deterministic route for each source/sink pair instead of
-    enumerating an exponential set of simple paths that callers later reduce.
+    The default route search is an unbounded shortest-path search.  This is
+    intentional: a fixed hop cutoff can hide a real source-to-sink route in a
+    large application.  ``cutoff`` remains available as an explicit caller
+    override, but analysis modes do not set one by default.
+
+    ``minimal_only`` is kept for API compatibility.  When true (the default),
+    the function computes one shortest deterministic route for each
+    source/sink pair instead of enumerating an exponential set of simple paths.
+    Full and fast NativeSpecter analyses both use this shortest-route mode;
+    ``fast`` changes report detail and backend payloads, not route selection.
     ``require_data_exit`` limits sinks to channels classified as leaving the
-    app or transmitting data.  It is used by analysis reports; callers that
-    need all reachable source/sink relationships can leave it disabled.
+    app or transmitting data.  It is intentionally separate from
+    ``require_data_sink``: local persistence and staging can be suspicious
+    even when an external boundary is not proven.
+    ``require_data_sink`` keeps sinks that can carry, store, forward, or
+    transmit data, while excluding control-only sinks.  Analysis reports use
+    this semantic filter and score external-boundary evidence separately.
     ``require_data_source`` removes catalog matches that are only entry
     points, control signals, or generic memory-copy helpers.  The complete
     source findings remain available to report consumers.
@@ -202,6 +361,7 @@ def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500,
         f["symbol"] for f in findings
         if f.get("kind") == "sink" and f.get("symbol") in graph
         and (not require_data_exit or classify_sink_boundary(f)[0])
+        and (not require_data_sink or classify_sink_data_flow(f)[0])
     }
     by_symbol = {}
     for finding in findings:
@@ -217,12 +377,27 @@ def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500,
     sink_flow = {
         symbol: classify_sink_data_flow(info) for symbol, info in sink_info.items()
     }
-    reverse = graph.reverse(copy=False)
+    # For shortest routes, compute each reachable region once.  The previous
+    # implementation ran a new shortest-path search for every possible common
+    # caller context, which made large APK graphs appear to hang even though
+    # the requested result was only one route per source/sink pair.
+    shortest_from_source = {
+        source: _bfs_to_callers(graph, source)
+        for source in sorted(source_nodes)
+    } if minimal_only else {}
+    shortest_from_sink = {
+        sink: _bfs_to_callers(graph, sink)
+        for sink in sorted(sink_nodes)
+    } if minimal_only else {}
     source_contexts = {
-        source: nx.descendants(reverse, source) | {source} for source in source_nodes
+        source: set(routes) for source, routes in shortest_from_source.items()
+    } if minimal_only else {
+        source: _reachable(graph.predecessors, source) for source in source_nodes
     }
     sink_contexts = {
-        sink: nx.ancestors(graph, sink) | {sink} for sink in sink_nodes
+        sink: set(routes) for sink, routes in shortest_from_sink.items()
+    } if minimal_only else {
+        sink: _reachable(graph.predecessors, sink) for sink in sink_nodes
     }
     results = []
     for source in sorted(source_nodes):
@@ -237,22 +412,20 @@ def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500,
                 source_region = source_contexts[source]
                 sink_region = sink_contexts[sink]
                 contexts = sorted(source_region & sink_region)
-                # Restrict each enumeration to the query's forward/backward
-                # slice.  This is a sparse value-flow style optimization: the
-                # global graph remains unchanged, but unrelated components
-                # cannot participate in all-simple-path exploration.
-                reverse_slice = reverse.subgraph(source_region)
-                forward_slice = graph.subgraph(sink_region)
                 node_paths = []
                 if minimal_only:
                     best_path = None
                     best_key = None
                     for context in contexts:
-                        try:
-                            up_path = nx.shortest_path(reverse_slice, source, context)
-                            down_path = nx.shortest_path(forward_slice, context, sink)
-                        except nx.NetworkXNoPath:
+                        up_path = _reconstruct_bfs_path(
+                            shortest_from_source[source], context
+                        )
+                        sink_to_context = _reconstruct_bfs_path(
+                            shortest_from_sink[sink], context
+                        )
+                        if not up_path or not sink_to_context:
                             continue
+                        down_path = list(reversed(sink_to_context))
                         candidate = up_path[:-1] + down_path
                         if cutoff is not None and len(candidate) - 1 > cutoff:
                             continue
@@ -263,12 +436,17 @@ def candidate_source_sink_paths(graph, findings, cutoff=12, max_paths=500,
                     if best_path:
                         node_paths.append(best_path)
                 else:
+                    # Restrict all-simple-path enumeration to the query's
+                    # forward/backward slice. This mode is opt-in; shortest
+                    # mode above does not materialize all paths.
                     for context in contexts:
-                        for up_path in nx.all_simple_paths(reverse_slice, source, context, cutoff=cutoff):
+                        for up_path in _all_simple_paths(
+                                graph.predecessors, source, context, cutoff=cutoff):
                             remaining = None if cutoff is None else cutoff - (len(up_path) - 1)
                             if remaining is not None and remaining < 0:
                                 continue
-                            for down_path in nx.all_simple_paths(forward_slice, context, sink, cutoff=remaining):
+                            for down_path in _all_simple_paths(
+                                    graph.successors, context, sink, cutoff=remaining):
                                 node_paths.append(up_path[:-1] + down_path)
             seen_paths = set()
             for path in node_paths:

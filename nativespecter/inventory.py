@@ -1,13 +1,203 @@
 import json
+import re
+from functools import lru_cache
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
+
+# Boundary metadata is deliberately conservative.  Sources describe where
+# data enters a route, so they do not get an exit boundary.  Sink records are
+# catalogued by malware family as well as API family, therefore a small
+# semantic normalization layer prevents every ``*_output`` label from being
+# treated as network exfiltration.  The normalized value is copied into the
+# finding and report; the JSON catalog remains the source of truth for the
+# API match itself.
+_SINK_BOUNDARY_BY_CATEGORY = {
+    "network_output": "network_output",
+    "encrypted_network_output": "network_output",
+    "java_network_output": "network_output",
+    "ipc_output": "ipc_output",
+    "java_ipc_output": "broadcast_output",
+    "java_content_provider_output": "ipc_output",
+    "java_clipboard_output": "clipboard_output",
+    "custom_exfiltration": "network_output",
+    "adware_ad_network_output": "network_output",
+    "adware_analytics_output": "network_output",
+    "adware_external_share": "external_share",
+    "adware_notification_output": "notification_output",
+    "bloatware_notification_output": "notification_output",
+    "spyware_data_exfiltration": "network_output",
+    "spyware_sms_output": "telephony_output",
+    "spyware_clipboard_output": "clipboard_output",
+    "spyware_native_exfiltration": "network_output",
+    "native_hardware_data_exfiltration": "network_output",
+    "spyware_third_party_network_output": "network_output",
+    "spyware_third_party_analytics_output": "network_output",
+    "spyware_third_party_telemetry_output": "network_output",
+    "spyware_third_party_cloud_exfiltration": "network_output",
+    "stalkerware_cloud_exfiltration": "network_output",
+    "stalkerware_location_reporting": "network_output",
+    "stalkerware_message_forwarding": "telephony_output",
+    "sms_surveillance_java_sms_output": "telephony_output",
+    "contact_surveillance_java_to_network": "network_output",
+    "browser_spyware_native_to_native_exfiltration": "network_output",
+    "information_stealer_java_to_network": "network_output",
+    "information_stealer_native_binder_output": "ipc_output",
+    "toll_fraud_java_to_network": "network_output",
+    "cryptocurrency_mining_java_to_network": "network_output",
+    "cryptocurrency_mining_native_to_native_pool": "network_output",
+    "crypto_transaction_hijacker_java_to_network": "network_output",
+    "nfc_payment_abuse_java_to_network": "network_output",
+    "email_manipulator_java_to_network": "network_output",
+    "wiper_malware_java_network_sink": "network_output",
+    "wiper_malware_native_network_sink": "network_output",
+    "data_corruption_malware_java_network_sink": "network_output",
+    # Local persistence is a data-bearing sink but not an external boundary.
+    "file_persistence": "private_file",
+    "java_file_persistence": "private_file",
+    "spyware_local_staging": "private_file",
+    "spyware_native_local_staging": "private_file",
+    "adware_tracking_persistence": "private_file",
+    "spyware_third_party_local_staging": "private_file",
+    "keylogger_java_to_java_persistence": "private_file",
+    "keylogger_native_to_native_persistence": "private_file",
+    "screenlogger_java_to_java_persistence": "shared_storage",
+    "contact_surveillance_native_to_native_persistence": "private_file",
+    "information_stealer_java_to_java_persistence": "private_file",
+    "information_stealer_native_to_native_persistence": "private_file",
+    "credential_stealer_java_to_java_persistence": "private_file",
+    "credential_stealer_native_to_native_persistence": "private_file",
+    "remote_file_manager_native_to_native_persistence": "private_file",
+    "remote_config_native_to_native_persistence": "private_file",
+    "remote_payload_executor_native_to_native_persistence": "private_file",
+    "rootkit_native_to_native_persistence": "private_file",
+    "log_tampering_native_to_native_persistence": "private_file",
+    "process_injection_native_to_native_persistence": "private_file",
+}
+
+
+def _infer_sink_boundary(item):
+    """Return an explicit boundary for every sink catalog record.
+
+    ``external`` channels are kept narrow because they affect path scoring.
+    The remaining values describe where the operation terminates without
+    claiming that data left the application.
+    """
+    if item.get("boundary"):
+        return item["boundary"]
+    category = str(item.get("category") or "").lower()
+    api = str(item.get("api") or "").lower()
+
+    mapped = _SINK_BOUNDARY_BY_CATEGORY.get(category)
+    if mapped:
+        return mapped
+    if category == "network_connection" or api in {"connect", "socket", "socket_connect"}:
+        return "network_connection"
+    if any(marker in category for marker in (
+        "network_output", "network_sink", "_to_network", "_network_",
+        "_exfiltration", "cloud_exfiltration", "analytics_output",
+        "telemetry_output",
+    )):
+        return "network_output"
+    if any(marker in category for marker in (
+        "command_and_control", "remote_command_channel", "operator_commands",
+        "cookie_download", "web_content",
+    )):
+        return "network_input"
+    if "network_control" in category or "wifi_control" in category:
+        return "network_control"
+    if "broadcast" in category and any(marker in category for marker in ("output", "send", "forward")):
+        return "broadcast_output"
+    if "content_provider_output" in category or "ipc_output" in category or "binder_output" in category:
+        return "ipc_output"
+    if "binder_control" in category or "android_service_control" in category:
+        return "ipc_control"
+    if any(marker in category for marker in (
+        "sms_output", "message_forwarding", "email_output", "mail_output",
+    )):
+        return "telephony_output"
+    if any(marker in category for marker in (
+        "sms_", "telephony", "call_", "radio_control", "modem_control", "ril_", "ims_",
+    )):
+        return "telephony_control"
+    if "clipboard_output" in category:
+        return "clipboard_output"
+    if "clipboard" in category:
+        return "clipboard_control"
+    if "external_share" in category or "share_data" in category:
+        return "external_share"
+    if "notification_output" in category or "statusbar_output" in category:
+        return "notification_output"
+    if "screenlogger_java_to_java_persistence" in category:
+        return "shared_storage"
+    if any(marker in category for marker in ("shared_memory", "shared_storage")):
+        return "shared_memory"
+    if any(marker in category for marker in ("file_deletion", "file_sink", "file_destruction", "unlink", "overwrite")):
+        return "file_control"
+    if any(marker in category for marker in (
+        "file_persistence", "file_output", "local_staging", "_database",
+        "_persistence", "tracking_persistence", "java_to_java_persistence",
+        "native_to_native_persistence",
+    )):
+        if any(marker in category for marker in (
+            "boot_persistence", "background_persistence", "persistent_service",
+            "persistent_collection", "native_persistence", "third_party_persistence",
+        )):
+            return "process_persistence"
+        return "private_file"
+    if any(marker in category for marker in (
+        "process_execution", "process_control", "daemon_execution",
+        "remote_command_execution", "process_archive",
+    )):
+        return "process_execution"
+    if any(marker in category for marker in (
+        "dynamic_code_loading", "executable_memory", "module_loading",
+        "code_obfuscation",
+    )):
+        return "code_execution"
+    if any(marker in category for marker in (
+        "java_to_native_bridge", "native_to_java_bridge", "native_to_java_callback",
+        "native_callback", "native_to_java_output", "custom_native_to_java",
+        "java_to_java_forwarding", "jni_",
+    )):
+        return "jni_bridge"
+    if any(marker in category for marker in (
+        "audio_output", "display_output", "overlay_output", "fullscreen_display",
+        "web_content_output", "browser_redirect", "frame_output", "container_output",
+        "image_output", "playback_output",
+    )):
+        return "device_output"
+    if any(marker in category for marker in (
+        "_control", "control_sink", "system_configuration", "system_control",
+        "policy", "permission", "security", "environment_manipulation",
+    )):
+        return "device_control"
+    if any(marker in category for marker in (
+        "buffer", "encoding", "obfuscation", "crypto", "compute", "state",
+        "memory", "callback", "registration", "forwarding", "output",
+    )):
+        return "internal"
+    return "internal"
+
+
+def _normalized_inventory(kind, records):
+    """Attach an explicit boundary to every sink while loading the catalog."""
+    if kind != "sinks":
+        return records
+    normalized = []
+    for record in records:
+        item = dict(record)
+        item["boundary"] = _infer_sink_boundary(item)
+        normalized.append(item)
+    return normalized
 
 def load_inventory(kind):
     if kind not in ("sources", "sinks"):
         raise ValueError("kind must be 'sources' or 'sinks'")
     with (DATA_DIR / f"{kind}.json").open(encoding="utf-8") as stream:
-        return json.load(stream)
+        records = json.load(stream)
+    _validate_alias_regexes(records, kind)
+    return _normalized_inventory(kind, records)
 
 def normalize_symbol(name):
     # Strip ELF symbol version suffix (e.g. foo@@LIBC).
@@ -41,6 +231,106 @@ def symbol_variants(name):
     return expanded
 
 
+@lru_cache(maxsize=512)
+def _compile_alias_regex(pattern):
+    """Compile one catalog regex and reuse it across symbol matches."""
+    return re.compile(pattern)
+
+
+def _validate_alias_regexes(records, kind):
+    """Fail early on malformed optional regex aliases in the catalog."""
+    for record in records:
+        patterns = record.get("alias_regex", [])
+        if isinstance(patterns, str):
+            patterns = [patterns]
+        if not isinstance(patterns, list):
+            raise ValueError(
+                f"{kind} record {record.get('api', '<unknown>')} has a non-list alias_regex"
+            )
+        for pattern in patterns:
+            try:
+                _compile_alias_regex(pattern)
+            except (re.error, TypeError) as exc:
+                raise ValueError(
+                    f"{kind} record {record.get('api', '<unknown>')} has invalid alias_regex "
+                    f"{pattern!r}: {exc}"
+                ) from exc
+
+
+def _regex_alias_matches_variants(variants, patterns):
+    """Match explicit regex aliases against normalized symbol spellings.
+
+    Patterns are full matches, not substring searches.  Existing ``aliases``
+    remain literal for backwards compatibility; regex is opt-in through the
+    ``alias_regex`` catalog field.
+    """
+    for pattern in patterns or ():
+        regex = _compile_alias_regex(pattern)
+        if any(regex.fullmatch(variant) for variant in variants):
+            return True
+    return False
+
+
+def _regex_alias_matches(symbol, patterns):
+    """Backward-compatible wrapper for callers with one symbol."""
+    return _regex_alias_matches_variants(symbol_variants(symbol), patterns)
+
+
+@lru_cache(maxsize=4096)
+def _generated_java_alias_regexes(alias):
+    """Generate safe package-agnostic regexes for Java-style aliases.
+
+    The catalog intentionally contains concise names such as
+    ``PackageManager.getInstalledPackages``.  DEX symbols contain the full
+    package descriptor, so an exact alias can miss a valid API.  Only aliases
+    beginning with an uppercase class/interface name are expanded; fully
+    qualified lowercase names and wildcard aliases keep their existing exact
+    behavior.
+    """
+    value = str(alias or "")
+    if not value or any(token in value for token in ("/", "\\", "*", "@", "[", "]", "::")):
+        return ()
+    variants = symbol_variants(value)
+    prefix = r"(?:[A-Za-z_$][A-Za-z0-9_$]*\.)*"
+    patterns = []
+    for variant in variants:
+        parts = variant.split(".")
+        if not parts or not parts[0] or not parts[0][0].isupper():
+            continue
+        if len(parts) > 1:
+            patterns.append(prefix + re.escape(variant))
+    return tuple(dict.fromkeys(patterns))
+
+
+@lru_cache(maxsize=4096)
+def _generated_java_alias_suffixes(alias):
+    """Return Java alias suffixes represented by package-agnostic regexes."""
+    value = str(alias or "")
+    if not value or any(token in value for token in ("/", "\\", "*", "@", "[", "]", "::")):
+        return ()
+    suffixes = []
+    for variant in symbol_variants(value):
+        parts = variant.split(".")
+        if len(parts) > 1 and parts[0] and parts[0][0].isupper():
+            suffixes.append(variant)
+    return tuple(dict.fromkeys(suffixes))
+
+
+@lru_cache(maxsize=8192)
+def _literal_alias_variants(alias):
+    return frozenset(symbol_variants(alias))
+
+
+def _alias_matches_variants(variants, alias):
+    for variant in variants:
+        if alias.endswith(".*"):
+            if variant.startswith(alias[:-1]):
+                return True
+        elif variant == alias or variant in _literal_alias_variants(alias):
+            return True
+    return False
+
+
 def _alias_matches(symbol, alias):
     for variant in symbol_variants(symbol):
         if alias.endswith(".*"):
@@ -51,6 +341,44 @@ def _alias_matches(symbol, alias):
     return False
 
 
+_INVENTORY_MATCHERS = {}
+
+
+def _build_inventory_matcher(inventory):
+    """Build an indexed matcher shared by every symbol lookup."""
+    exact = {}
+    wildcard = []
+    java_suffix = {}
+    regex = []
+    for index, item in enumerate(inventory):
+        aliases = set(item.get("aliases", [])) | {item["api"]}
+        for alias in aliases:
+            if alias.endswith(".*"):
+                wildcard.append((alias[:-1], index))
+            else:
+                for variant in _literal_alias_variants(alias):
+                    exact.setdefault(variant, set()).add(index)
+            if item.get("api_type") in {"java_api", "jni"}:
+                for suffix in _generated_java_alias_suffixes(alias):
+                    java_suffix.setdefault(suffix, set()).add(index)
+        patterns = item.get("alias_regex", [])
+        if isinstance(patterns, str):
+            patterns = [patterns]
+        for pattern in patterns:
+            regex.append((_compile_alias_regex(pattern), index))
+    return exact, wildcard, java_suffix, regex
+
+
+def _get_inventory_matcher(inventory):
+    key = id(inventory)
+    cached = _INVENTORY_MATCHERS.get(key)
+    if cached is not None and cached[0] is inventory:
+        return cached[1]
+    matcher = _build_inventory_matcher(inventory)
+    _INVENTORY_MATCHERS[key] = (inventory, matcher)
+    return matcher
+
+
 def api_domain(item):
     """Return a stable, human-readable API family for a catalog entry."""
     api_type = item.get("api_type", "native_or_legacy")
@@ -58,12 +386,27 @@ def api_domain(item):
     return item.get("domain") or api_type or library
 
 def match_symbol(name, inventory):
-    hits = []
-    for item in inventory:
-        aliases = set(item.get("aliases", [])) | {item["api"]}
-        if any(_alias_matches(name, alias) for alias in aliases):
-            hits.append(item)
-    return hits
+    exact, wildcard, java_suffix, regex = _get_inventory_matcher(inventory)
+    matched = set()
+    variants = symbol_variants(name)
+    for variant in variants:
+        matched.update(exact.get(variant, ()))
+        for prefix, index in wildcard:
+            if variant.startswith(prefix):
+                matched.add(index)
+        # Java aliases are indexed by their complete class.method suffix.
+        # Walking every catalog suffix here made each symbol lookup O(catalog
+        # size).  Looking up the variant and its dot-delimited suffixes keeps
+        # this proportional to the number of package components instead.
+        matched.update(java_suffix.get(variant, ()))
+        start = variant.find(".")
+        while start >= 0:
+            matched.update(java_suffix.get(variant[start + 1:], ()))
+            start = variant.find(".", start + 1)
+        for pattern, index in regex:
+            if pattern.fullmatch(variant):
+                matched.add(index)
+    return [item for index, item in enumerate(inventory) if index in matched]
 
 def detect_findings(functions, imports, exports=None):
     sources = load_inventory("sources")

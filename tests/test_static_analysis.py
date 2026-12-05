@@ -8,7 +8,7 @@ from nativespecter.static_analysis import (
 def test_conventional_jni_export_is_resolved_with_prefixed_native_name():
     result = resolve_jni_bridges(
         [{"name": "Lcom/acme/Stealer;->read(ILjava/lang/String;)Ljava/lang/String;"}],
-        [{"name": "native:arm64:Java_com_acme_Stealer_read"}],
+        [{"name": "libstealer.so:Java_com_acme_Stealer_read"}],
     )
     assert result["statistics"]["resolved"] == 1
     assert bridge_edges(result)[0]["direction"] == "java_to_native"

@@ -1,5 +1,4 @@
 import json
-import networkx as nx
 from pathlib import Path
 from .graph import build_call_graph
 
@@ -73,8 +72,84 @@ def compact_candidate_path(path):
             if value is not None and value != {} and value != []}
 
 
+def compact_graph(result):
+    """Keep the classifier graph in a deduplicated, indexed representation.
+
+    Java method signatures are long and the same signature occurs in many
+    edges.  Repeating both endpoint strings in every edge was the main reason
+    compact ``analysis.json`` files could exceed their source APK size.  The
+    indexed format stores each node name once and edges as integer rows while
+    retaining the categorical metadata required by the graph model.
+    """
+    node_vocab = {field: ["unknown"] for field in ("language", "api_type", "container")}
+    node_vocab_index = {field: {"unknown": 0} for field in node_vocab}
+
+    def intern(field, value):
+        value = str(value) if value is not None and value != "" else "unknown"
+        index = node_vocab_index[field].get(value)
+        if index is None:
+            index = len(node_vocab[field])
+            node_vocab_index[field][value] = index
+            node_vocab[field].append(value)
+        return index
+
+    nodes = []
+    node_index = {}
+    for function in result.get("functions", []) or []:
+        if not isinstance(function, dict):
+            continue
+        name = function.get("name") or function.get("id")
+        if not name or name in node_index:
+            continue
+        node_index[name] = len(nodes)
+        nodes.append([
+            name,
+            intern("language", function.get("language")),
+            intern("api_type", function.get("api_type")),
+            1 if function.get("is_external", False) else 0,
+            intern("container", function.get("container") or function.get("library") or
+                   function.get("api_library")),
+        ])
+
+    edge_vocab = {field: ["unknown"] for field in ("kind", "direction", "resolution")}
+    edge_vocab_index = {field: {"unknown": 0} for field in edge_vocab}
+
+    def edge_intern(field, value):
+        value = str(value) if value is not None and value != "" else "unknown"
+        index = edge_vocab_index[field].get(value)
+        if index is None:
+            index = len(edge_vocab[field])
+            edge_vocab_index[field][value] = index
+            edge_vocab[field].append(value)
+        return index
+
+    edges = []
+    for edge in result.get("edges", []) or []:
+        if not isinstance(edge, dict):
+            continue
+        caller = edge.get("caller", edge.get("from"))
+        callee = edge.get("callee", edge.get("to"))
+        if caller not in node_index or callee not in node_index:
+            continue
+        edges.append([
+            node_index[caller], node_index[callee],
+            edge_intern("kind", edge.get("kind", "call")),
+            edge_intern("direction", edge.get("direction")),
+            edge_intern("resolution", edge.get("resolution")),
+        ])
+    return {
+        "encoding": "indexed_v1",
+        "node_fields": ["name", "language", "api_type", "is_external", "container"],
+        "node_vocab": node_vocab,
+        "nodes": nodes,
+        "edge_fields": ["caller", "callee", "kind", "direction", "resolution"],
+        "edge_vocab": edge_vocab,
+        "edges": edges,
+    }
+
+
 def compact_analysis(result):
-    """Build the small static report used by ``--fast`` analysis."""
+    """Build the small static report used by the default analysis mode."""
     manifest = result.get("manifest") if isinstance(result.get("manifest"), dict) else {}
     compact_manifest = {
         "permissions": manifest.get("permissions", []),
@@ -107,12 +182,13 @@ def compact_analysis(result):
         "analysis_mode": "fast_static",
         "input": result.get("input"),
         "backend": result.get("backend"),
+        "native_backend": result.get("native_backend", []),
         "training_sample": result.get("training_sample"),
         "sample_label": result.get("sample_label"),
         "sample_class": result.get("sample_class"),
         "sample_family": result.get("sample_family"),
         "manifest": compact_manifest,
-        "native_libraries": result.get("native_libraries", []),
+        "graph": compact_graph(result),
         "findings": [compact_finding(item) for item in result.get("findings", [])],
         "candidate_paths": compact_paths,
         "static_flow": result.get("static_flow", {}),
@@ -145,7 +221,7 @@ def _graph_for_result(result):
         sinks = {f["symbol"] for f in result.get("findings", []) if f["kind"] == "sink"}
         return graph, sources, sinks
 
-    graph = nx.DiGraph()
+    graph = build_call_graph([], [])
     sources, sinks = set(), set()
     for path in result.get("paths", []):
         nodes = path.get("nodes", []) or path.get("route", {}).get("steps", [])
@@ -160,45 +236,35 @@ def _graph_for_result(result):
         graph.add_edges_from(zip(nodes, nodes[1:]))
     return graph, sources, sinks
 
-def write_json(result, output_path):
+def write_json(result, output_path, compact=False):
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as stream:
-        json.dump(result, stream, indent=2)
+        json.dump(result, stream, indent=None if compact else 2,
+                  separators=(",", ":") if compact else None)
 
 def write_dot(result, output_path):
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     graph, sources, sinks = _graph_for_result(result)
-    for node in graph:
-        if node in sources:
-            graph.nodes[node]["color"] = "#22c55e"
-            graph.nodes[node]["style"] = "filled"
-            graph.nodes[node]["fillcolor"] = "#dcfce7"
-        elif node in sinks:
-            graph.nodes[node]["color"] = "#ef4444"
-            graph.nodes[node]["style"] = "filled"
-            graph.nodes[node]["fillcolor"] = "#fee2e2"
-    try:
-        from networkx.drawing.nx_pydot import write_dot
-        # pydot treats ':' as a port separator in unquoted node identifiers;
-        # Android descriptors and qualified native symbols commonly contain
-        # it.  Use safe DOT identifiers while preserving the original name as
-        # a label and in the JSON reports.
-        safe_names = {node: f"node_{index}" for index, node in enumerate(graph.nodes())}
-        dot_graph = nx.DiGraph()
-        for original, safe in safe_names.items():
-            attrs = {"label": str(original).replace(":", "_")}
-            if original in sources:
-                attrs.update(color="#22c55e", style="filled", fillcolor="#dcfce7")
-            elif original in sinks:
-                attrs.update(color="#ef4444", style="filled", fillcolor="#fee2e2")
-            dot_graph.add_node(safe, **attrs)
-        for caller, callee in graph.edges():
-            dot_graph.add_edge(safe_names[caller], safe_names[callee])
-        write_dot(dot_graph, output_path)
-    except ImportError as exc:
-        raise RuntimeError("DOT export requires pydot and Graphviz: pip install pydot") from exc
+    # Emit DOT directly. This avoids a graph-framework dependency and keeps
+    # Android descriptors safe by using generated identifiers.
+    def quote(value):
+        return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+    safe_names = {node: f"node_{index}" for index, node in enumerate(graph.nodes)}
+    lines = ["digraph G {"]
+    for original, safe in safe_names.items():
+        attrs = [f"label={quote(str(original).replace(':', '_'))}"]
+        if original in sources:
+            attrs.extend(['color="#22c55e"', 'style="filled"', 'fillcolor="#dcfce7"'])
+        elif original in sinks:
+            attrs.extend(['color="#ef4444"', 'style="filled"', 'fillcolor="#fee2e2"'])
+        lines.append(f"  {safe} [{', '.join(attrs)}];")
+    for caller, callee in graph.edges():
+        lines.append(f"  {safe_names[caller]} -> {safe_names[callee]};")
+    lines.append("}")
+    Path(output_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 def write_html(result, output_path):
     output_path = Path(output_path)
@@ -209,7 +275,7 @@ def write_html(result, output_path):
         raise RuntimeError("HTML export requires pyvis: pip install pyvis") from exc
     graph, sources, sinks = _graph_for_result(result)
     net = Network(height="850px", width="100%", directed=True, bgcolor="#111827", font_color="#f9fafb")
-    for node, attrs in graph.nodes(data=True):
+    for node, attrs in graph.nodes.items():
         color = "#22c55e" if node in sources else "#ef4444" if node in sinks else "#64748b"
         details = [str(node)]
         for key in ("file", "source_file", "class_path", "container", "signature"):

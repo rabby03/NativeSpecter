@@ -18,3 +18,13 @@ output/
 outputs/
 *.txt
 *.apk
+
+# Generated research data and model artifacts
+dataset_split*/
+research-run/
+detector-output/
+*.pt
+*.pth
+*.ckpt
+**/analysis/
+**/modular/

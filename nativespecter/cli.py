@@ -17,10 +17,17 @@ def main():
     p = commands.add_parser("analyze", help="Analyze a .so or extract/analyze native libraries from APK")
     p.add_argument("input")
     p.add_argument("--out", default="nativespecter-results")
-    p.add_argument("--no-ghidra", action="store_true")
     p.add_argument(
-        "--fast", action="store_true",
-        help="Run lightweight static analysis with compact Ghidra recovery and no instruction payloads",
+        "--ghidra", action="store_true",
+        help="Opt into slow Ghidra native recovery; the default uses Radare2",
+    )
+    p.add_argument("--no-ghidra", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument(
+        "--full", action="store_true",
+        help="Keep detailed auxiliary reports; default output is the minimal model view",
+    )
+    p.add_argument(
+        "--fast", action="store_true", help=argparse.SUPPRESS,
     )
     p.add_argument("--workers", type=int, help="Parallel native ABI workers for APK analysis")
     p.add_argument(
@@ -28,8 +35,8 @@ def main():
         help="Optional maximum candidate paths to emit; omit to keep all semantic matches",
     )
     p.add_argument(
-        "--path-cutoff", type=int, default=12,
-        help="Maximum call-graph hops searched for candidate paths (default: 12)",
+        "--path-cutoff", type=int, default=None,
+        help="Optional maximum call-graph hops; default is unlimited",
     )
     p.add_argument(
         "--set-label",
@@ -53,7 +60,10 @@ def main():
     p = commands.add_parser("paths", help="List candidate source-to-sink call paths")
     p.add_argument("analysis_json")
     p.add_argument("--max-paths", type=int)
-    p.add_argument("--cutoff", type=int, default=12)
+    p.add_argument(
+        "--cutoff", type=int, default=None,
+        help="Deprecated display option; path search occurs during analysis",
+    )
     p.add_argument(
         "--by-category", action="store_true",
         help="Group displayed paths by sink behavior category",
@@ -76,6 +86,12 @@ def main():
     p = commands.add_parser("inventory", help="Display built-in source/sink inventory")
     p.add_argument("--kind", choices=["sources", "sinks", "all"], default="all")
 
+    p = commands.add_parser("classify", help="Classify an analysis and score its candidate paths")
+    p.add_argument("analysis_json")
+    p.add_argument("--model", required=True, help="Graph/path model checkpoint")
+    p.add_argument("--threshold", type=float, default=0.5)
+    p.add_argument("--device", default="cpu")
+
     args = parser.parse_args()
 
     if args.command == "inspect":
@@ -85,17 +101,21 @@ def main():
     if args.command == "analyze":
         input_path = Path(args.input)
         out_dir = Path(args.out)
+        use_ghidra = bool(args.ghidra and not args.no_ghidra)
+        compact = not args.full
         if input_path.suffix.lower() == ".apk":
             result, result_path = analyze_apk(
-                input_path, out_dir, not args.no_ghidra, args.set_label,
-                args.sample_class, args.sample_family,
-                args.fast, not args.fast, args.workers, args.max_paths, args.path_cutoff,
+                input_path, out_dir, use_ghidra=use_ghidra,
+                sample_label=args.set_label, sample_class=args.sample_class,
+                sample_family=args.sample_family, fast=compact,
+                write_graphs=args.full, workers=args.workers,
+                max_paths=args.max_paths, path_cutoff=args.path_cutoff,
             )
             stats = result["statistics"]
             print(f"[+] {input_path}")
             print(f"    Analysis: {result_path}")
             print(f"    Source/sink: {out_dir / 'modular' / 'findings' / 'source_sink.json'}")
-            if not args.fast:
+            if args.full:
                 print(f"    Graph: {out_dir / 'modular' / 'graphs' / 'graph.html'}")
             print(f"    Functions={stats['function_count']} Edges={stats['edge_count']} "
                   f"Sources={stats['source_count']} Sinks={stats['sink_count']} "
@@ -104,11 +124,12 @@ def main():
         else:
             libraries = [str(input_path)]
         for library in libraries:
-            result_dir = out_dir / "modular" / "native" / Path(library).parent.name / Path(library).stem
+            result_dir = out_dir / "modular" / "native" / Path(library).name
             result, result_path = analyze_library(
-                library, result_dir, not args.no_ghidra, args.set_label,
-                args.sample_class, args.sample_family,
-                fast=args.fast, write_graphs=not args.fast, max_paths=args.max_paths,
+                library, result_dir, use_ghidra=use_ghidra,
+                sample_label=args.set_label, sample_class=args.sample_class,
+                sample_family=args.sample_family, fast=compact,
+                write_graphs=args.full, max_paths=args.max_paths,
                 path_cutoff=args.path_cutoff,
             )
             stats = result["statistics"]
@@ -127,6 +148,16 @@ def main():
         if args.kind in ("sinks", "all"):
             data["sinks"] = load_inventory("sinks")
         print(json.dumps(data, indent=2))
+        return
+
+    if args.command == "classify":
+        from .ml import load_analysis, load_checkpoint, predict_analysis
+        model, encoder, _checkpoint = load_checkpoint(args.model, device=args.device)
+        prediction = predict_analysis(
+            model, load_analysis(args.analysis_json), encoder,
+            threshold=args.threshold, device=args.device,
+        )
+        print(json.dumps(prediction, indent=2, ensure_ascii=False))
         return
 
     with open(args.analysis_json, encoding="utf-8") as stream:
