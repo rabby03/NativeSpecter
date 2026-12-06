@@ -1,6 +1,22 @@
 import json
 from pathlib import Path
-from .graph import build_call_graph
+from .graph import build_call_graph, build_candidate_graph, build_source_sink_graph
+
+
+_REMOVED_FLOW_REPORT_FIELDS = {"flow_status", "proof_level", "byte_flow_detected", "byte_flow"}
+
+
+def strip_removed_flow_report_fields(value):
+    """Remove deprecated flow/byte-flow fields from serialized reports."""
+    if isinstance(value, dict):
+        return {
+            key: strip_removed_flow_report_fields(child)
+            for key, child in value.items()
+            if key not in _REMOVED_FLOW_REPORT_FIELDS
+        }
+    if isinstance(value, list):
+        return [strip_removed_flow_report_fields(item) for item in value]
+    return value
 
 
 _INSTRUCTION_KEYS = {
@@ -47,11 +63,13 @@ def compact_candidate_path(path):
     boundary = path.get("boundary_evidence") if isinstance(path.get("boundary_evidence"), dict) else {}
     alias = path.get("alias_analysis") if isinstance(path.get("alias_analysis"), dict) else {}
     compact_flow = _compact_record(flow, (
-        "data_flow_supported", "data_flow_candidate", "flow_status", "evidence_level",
-        "proof_level", "confidence", "potential_exfiltration", "byte_flow_detected",
+        "data_flow_supported", "data_flow_candidate", "evidence_level",
+        "confidence", "potential_exfiltration",
         "sink_arguments", "unresolved_reasons", "flow_basis",
     ))
-    compact_boundary = _compact_record(boundary, ("data_leaves_app", "channel"))
+    compact_boundary = _compact_record(
+        boundary, ("data_leaves_app", "channel", "boundary_state")
+    )
     external_components = boundary.get("external_components", [])
     if isinstance(external_components, list):
         compact_boundary["external_component_count"] = len(external_components)
@@ -59,6 +77,7 @@ def compact_candidate_path(path):
         "jni_boundary_count", "jni_bridge", "native_boundary", "confidence",
     ))
     result = {
+        "path_id": path.get("path_id"),
         "nodes": path.get("nodes", []),
         "source": _compact_endpoint(path.get("source")),
         "sink": _compact_endpoint(path.get("sink")),
@@ -66,6 +85,9 @@ def compact_candidate_path(path):
         "context": path.get("context"),
         "data_flow": compact_flow,
         "boundary_evidence": compact_boundary,
+        "sink_semantics": _compact_record(path.get("sink_semantics"), (
+            "id", "role", "channel", "leaves_app", "data_bearing", "confidence",
+        )),
         "alias_analysis": compact_alias,
     }
     return {key: value for key, value in result.items()
@@ -191,6 +213,8 @@ def compact_analysis(result):
         "graph": compact_graph(result),
         "findings": [compact_finding(item) for item in result.get("findings", [])],
         "candidate_paths": compact_paths,
+        "candidate_graph": build_candidate_graph(compact_paths),
+        "source_sink_graph": build_source_sink_graph(compact_paths),
         "static_flow": result.get("static_flow", {}),
         "statistics": result.get("statistics", {}),
         "limitations": result.get("limitations", []),
@@ -211,7 +235,7 @@ def canonical_analysis(result):
     advanced = analysis.get("advanced_static")
     if isinstance(advanced, dict):
         advanced.pop("paths", None)
-    return analysis
+    return strip_removed_flow_report_fields(analysis)
 
 
 def _graph_for_result(result):

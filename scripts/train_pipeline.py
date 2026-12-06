@@ -75,19 +75,52 @@ def apk_hash(apk):
     return digest.hexdigest()
 
 
-def record_skip(log_dir, category, apk):
+def record_skip(log_dir, category, apk, label):
+    record_hash(log_dir, category, apk_hash(apk), label)
+
+
+def record_hash(log_dir, category, value, label):
+    label_name = "goodware" if label == "benign" else "malware"
     names = {
-        "zero_candidate": "zero-candidate-hashes.txt",
-        "timeout": "timeouted-hashes.txt",
-        "failure": "other-fail-hashes.txt",
+        "zero_candidate": f"{label_name}-zero-candidate-hashes.txt",
+        "timeout": f"{label_name}-timeouted-hashes.txt",
+        "failure": f"{label_name}-fail-hashes.txt",
     }
     path = log_dir / names[category]
     path.parent.mkdir(parents=True, exist_ok=True)
-    value = apk_hash(apk)
     existing = set(path.read_text(encoding="utf-8").splitlines()) if path.exists() else set()
     if value not in existing:
         with path.open("a", encoding="utf-8") as stream:
             stream.write(value + "\n")
+
+
+def cached_split_records(analysis_root, split, limit):
+    """Load completed split analyses when the source APKs are unavailable."""
+    records = []
+    split_root = analysis_root / split
+    for label in ("benign", "malicious"):
+        paths = sorted((split_root / label).glob("*/modular/analysis/analysis.json"))
+        if limit:
+            paths = paths[:limit]
+        for path in paths:
+            try:
+                analysis = load_analysis(path)
+            except (OSError, ValueError) as exc:
+                print(f"[skip] cached analysis {path}: {type(exc).__name__}: {exc}", file=sys.stderr)
+                continue
+            analysis["sample_label"] = label
+            candidate_count = analysis.get("statistics", {}).get("candidate_path_count")
+            if candidate_count is None:
+                candidate_count = len(analysis.get("candidate_paths", []) or [])
+            if candidate_count == 0:
+                source_stem = Path(analysis.get("input", "")).stem.lower()
+                if len(source_stem) == 64 and all(char in "0123456789abcdef" for char in source_stem):
+                    record_hash(analysis_root.parent, "zero_candidate", source_stem, label)
+                if label == "malicious":
+                    print(f"[skip] cached zero candidate paths: {path}")
+                    continue
+            records.append(analysis)
+    return records
 
 
 def _run_analysis_with_timeout(apk, destination, label, max_paths, path_cutoff, timeout, workers):
@@ -113,9 +146,14 @@ def _run_analysis_with_timeout(apk, destination, label, max_paths, path_cutoff, 
 
 
 def prepare_split(source, split, analysis_root, limit, max_paths, path_cutoff, ghidra,
-                  selected=None, timeout=0, workers=8):
+                  selected=None, timeout=0, workers=8, no_apk=False):
     records = []
-    items = selected if selected is not None else samples_for(source, limit)
+    items = [] if no_apk else (selected if selected is not None else samples_for(source, limit))
+    if not items:
+        cached = cached_split_records(analysis_root, split, limit)
+        if cached:
+            print(f"[cache] using {len(cached)} previously processed {split} analyses")
+            return cached
     log_dir = analysis_root.parent
     for label, apk in items:
         destination = analysis_root / split / label / apk.stem
@@ -153,15 +191,23 @@ def prepare_split(source, split, analysis_root, limit, max_paths, path_cutoff, g
             if candidate_count is None:
                 candidate_count = len(analysis.get("candidate_paths", []) or [])
             if candidate_count == 0:
-                record_skip(log_dir, "zero_candidate", apk)
-                print(f"[skip] zero candidate paths: {apk}")
-                continue
+                record_skip(log_dir, "zero_candidate", apk, label)
+                # A benign APK commonly has no suspicious source-to-sink
+                # route. Keep it as a negative training example; otherwise a
+                # dataset containing only zero-candidate goodware can appear
+                # to have no usable training samples. Zero-candidate malware
+                # remains excluded because it provides no positive evidence
+                # for the path classifier.
+                if label == "malicious":
+                    print(f"[skip] zero candidate paths: {apk}")
+                    continue
+                print(f"[keep] zero candidate paths (benign): {apk}")
             records.append(analysis)
         except TimeoutError as exc:
-            record_skip(log_dir, "timeout", apk)
+            record_skip(log_dir, "timeout", apk, label)
             print(f"[skip] timeout: {apk}: {exc}", file=sys.stderr)
         except Exception as exc:  # keep a large dataset moving past bad APKs
-            record_skip(log_dir, "failure", apk)
+            record_skip(log_dir, "failure", apk, label)
             print(f"[skip] {apk}: {type(exc).__name__}: {exc}", file=sys.stderr)
     return records
 
@@ -249,7 +295,14 @@ def main():
     parser.add_argument("--hidden-size", type=int, default=64)
     parser.add_argument("--graph-layers", type=int, default=2)
     parser.add_argument("--limit-per-class", type=int, default=None)
-    parser.add_argument("--max-paths", type=int, default=100)
+    parser.add_argument(
+        "--no-apk", action="store_true",
+        help="reuse previously generated analysis JSON files without processing APKs",
+    )
+    parser.add_argument(
+        "--max-paths", type=int, default=None,
+        help="maximum candidate paths per analysis; default: unlimited",
+    )
     parser.add_argument("--path-cutoff", type=int, default=None)
     parser.add_argument(
         "--sample-timeout", type=float, default=900,
@@ -286,14 +339,22 @@ def main():
     analysis_dir = (args.analysis_dir or args.output_dir / "analyses").resolve()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     if not args.resume:
-        for filename in ("zero-candidate-hashes.txt", "timeouted-hashes.txt", "other-fail-hashes.txt"):
+        for filename in (
+            "goodware-zero-candidate-hashes.txt",
+            "goodware-timeouted-hashes.txt",
+            "goodware-fail-hashes.txt",
+            "malware-zero-candidate-hashes.txt",
+            "malware-timeouted-hashes.txt",
+            "malware-fail-hashes.txt",
+        ):
             (args.output_dir / filename).write_text("", encoding="utf-8")
     if has_splits:
         train_items = None
         validation_items = None
         test_items = None
     else:
-        # A flat dataset still gets a deterministic leakage-safe split.
+        # A flat dataset uses disjoint validation and test sets: 10% for
+        # validation and 5% for testing from each class.
         by_label = {"benign": [], "malicious": []}
         for label, apk in samples_for(dataset, args.limit_per_class):
             by_label[label].append((label, apk))
@@ -301,17 +362,48 @@ def main():
         for items in by_label.values():
             random.shuffle(items)
             n = len(items)
-            n_train = max(1, int(n * 0.8)) if n else 0
+            n_test = max(1, int(n * 0.05)) if n >= 2 else 0
+            test_items.extend(items[-n_test:] if n_test else [])
+            training_pool = items[:-n_test] if n_test else items
             n_validation = max(1, int(n * 0.1)) if n >= 3 else 0
-            train_items.extend(items[:n_train])
-            validation_items.extend(items[n_train:n_train + n_validation])
-            test_items.extend(items[n_train + n_validation:])
-    prepare_args = (analysis_dir, args.limit_per_class, args.max_paths, args.path_cutoff, False)
-    train = prepare_split(train_root, "train", *prepare_args, train_items, args.sample_timeout, args.analysis_workers)
+            validation_items.extend(training_pool[-n_validation:] if n_validation else [])
+            train_items.extend(training_pool[:-n_validation] if n_validation else training_pool)
+    train_limit = args.limit_per_class
+    validation_limit = (
+        max(1, int(args.limit_per_class * 0.10))
+        if args.limit_per_class is not None else None
+    )
+    test_limit = (
+        max(1, int(args.limit_per_class * 0.05))
+        if args.limit_per_class is not None else None
+    )
+    train_prepare_args = (analysis_dir, train_limit, args.max_paths, args.path_cutoff, False)
+    validation_prepare_args = (analysis_dir, validation_limit, args.max_paths, args.path_cutoff, False)
+    test_prepare_args = (analysis_dir, test_limit, args.max_paths, args.path_cutoff, False)
+    train = prepare_split(
+        train_root, "train", *train_prepare_args, train_items, args.sample_timeout,
+        args.analysis_workers, no_apk=args.no_apk,
+    )
     if not train:
         raise SystemExit("No training analyses were produced")
-    validation = prepare_split(dataset / "validation", "validation", *prepare_args, validation_items, args.sample_timeout, args.analysis_workers) if has_splits and (dataset / "validation").is_dir() else (prepare_split(dataset, "validation", *prepare_args, validation_items, args.sample_timeout, args.analysis_workers) if validation_items else [])
-    test = prepare_split(dataset / "test", "test", *prepare_args, test_items, args.sample_timeout, args.analysis_workers) if has_splits and (dataset / "test").is_dir() else (prepare_split(dataset, "test", *prepare_args, test_items, args.sample_timeout, args.analysis_workers) if test_items else [])
+    validation = prepare_split(
+        dataset / "validation", "validation", *validation_prepare_args, validation_items,
+        args.sample_timeout, args.analysis_workers, no_apk=args.no_apk,
+    ) if has_splits and (dataset / "validation").is_dir() else (
+        prepare_split(
+            dataset, "validation", *validation_prepare_args, validation_items,
+            args.sample_timeout, args.analysis_workers, no_apk=args.no_apk,
+        ) if validation_items or args.no_apk else []
+    )
+    test = prepare_split(
+        dataset / "test", "test", *test_prepare_args, test_items,
+        args.sample_timeout, args.analysis_workers, no_apk=args.no_apk,
+    ) if has_splits and (dataset / "test").is_dir() else (
+        prepare_split(
+            dataset, "test", *test_prepare_args, test_items,
+            args.sample_timeout, args.analysis_workers, no_apk=args.no_apk,
+        ) if test_items or args.no_apk else []
+    )
     replay_count = 0
     if args.resume and not args.no_replay:
         replay = cached_training_replay(analysis_dir, {item.get("input") for item in train})

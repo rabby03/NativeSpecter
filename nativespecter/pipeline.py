@@ -29,10 +29,20 @@ def write_path_report(analysis, prediction, output):
         sink_original = original.get(tuple(item.get("nodes", [])), {}).get("sink", {})
         source_info = catalog.get(source.get("api"), {})
         sink_info = catalog.get(sink.get("api"), {})
+        inferred_exfiltration = (
+            evidence.get("data_flow_supported") is True
+            and boundary.get("data_leaves_app") is True
+        )
         paths.append({
             "path_id": item.get("path_id"),
             "model_malicious": bool(item.get("malicious", False)),
+            "model_probability": item.get("model_probability"),
             "malicious_probability": item.get("malicious_probability"),
+            "evidence_score": item.get("evidence_score"),
+            "evidence_probability": item.get("evidence_probability"),
+            "evidence_reasons": item.get("evidence_reasons", []),
+            "presentation_confidence": item.get("presentation_confidence", "low"),
+            "threshold_crossed": item.get("threshold_crossed", False),
             "nodes": item.get("nodes", []),
             "hops": max(0, len(item.get("nodes", [])) - 1),
             "source": {
@@ -53,10 +63,11 @@ def write_path_report(analysis, prediction, output):
             },
             "data_leaves_app": boundary.get("data_leaves_app"),
             "channel": boundary.get("channel"),
-            "potential_exfiltration": evidence.get("potential_exfiltration"),
+            "boundary_state": boundary.get("boundary_state"),
+            "sink_semantics": item.get("sink_semantics", {}),
+            "potential_exfiltration": inferred_exfiltration,
             "data_flow_candidate": evidence.get("data_flow_candidate"),
             "evidence_level": evidence.get("evidence_level"),
-            "proof_level": evidence.get("proof_level"),
         })
     report = {
         "input": analysis.get("input"),
@@ -66,6 +77,8 @@ def write_path_report(analysis, prediction, output):
         "candidate_path_count": prediction.get("candidate_path_count", len(paths)),
         "model_malicious_path_count": sum(path["model_malicious"] for path in paths),
         "paths": paths,
+        "candidate_graph": prediction.get("candidate_graph", analysis.get("candidate_graph", {})),
+        "source_sink_graph": prediction.get("source_sink_graph", analysis.get("source_sink_graph", {})),
         "note": "Static candidate routes are model evidence; data_leaves_app is not runtime proof.",
     }
     output = Path(output)

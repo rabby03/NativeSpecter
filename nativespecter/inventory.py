@@ -353,6 +353,12 @@ def _build_inventory_matcher(inventory):
     for index, item in enumerate(inventory):
         aliases = set(item.get("aliases", [])) | {item["api"]}
         for alias in aliases:
+            # Intent.putExtra is an internal payload container, not a
+            # location/network sink. Keep the family entry for documentation,
+            # but do not let this broad alias create a false external finding.
+            if (item.get("api") == "Java_Stalkerware_LocationSharing"
+                    and alias == "Intent.putExtra"):
+                continue
             if alias.endswith(".*"):
                 wildcard.append((alias[:-1], index))
             else:
@@ -417,6 +423,15 @@ def detect_findings(functions, imports, exports=None):
     for symbol in sorted(s for s in symbols if s):
         for kind, inventory in (("source", sources), ("sink", sinks)):
             for item in match_symbol(symbol, inventory):
+                # Intent.putExtra only stages a value in an Intent. It is not
+                # an external sink unless a later exported component or
+                # concrete transport operation carries the payload out.
+                if (
+                    kind == "sink"
+                    and item.get("api") == "Java_Stalkerware_LocationSharing"
+                    and ("putExtra" in symbol or "putExtras" in symbol)
+                ):
+                    continue
                 findings.append({
                     "kind": kind,
                     "symbol": symbol,

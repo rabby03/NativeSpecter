@@ -7,9 +7,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .evidence import classify_sink_boundary, label_template
-from .exporters import compact_candidate_path
-from .graph import function_location
+from .evidence import classify_sink_boundary, label_template, sink_semantics
+from .exporters import compact_candidate_path, strip_removed_flow_report_fields
+from .graph import (build_candidate_graph, build_source_sink_graph,
+                    function_location)
 from .cache_utils import sha256_file
 
 
@@ -267,6 +268,28 @@ def _caller_callee_views(result):
     return graph_view, {"paths": path_view}
 
 
+def _boundary_record(finding, manifest):
+    """Summarize a sink without treating component capability as proof."""
+    feasible, channel = classify_sink_boundary(finding)
+    semantic = sink_semantics(finding) or {}
+    if semantic.get("role") in {"external_component_delivery", "external_delivery"}:
+        feasible = True if finding.get("target_exported") is True else "unknown"
+    elif channel == "exported_broadcast_or_component":
+        feasible = True if finding.get("target_exported") is True else "unknown"
+    state = (
+        "confirmed_target" if feasible is True and semantic.get("role") in {"external_component_delivery", "external_delivery"}
+        else "confirmed_operation" if feasible is True
+        else "capability_only" if feasible == "unknown"
+        else "not_external"
+    )
+    return {
+        "api": finding.get("api"), "symbol": finding.get("symbol"),
+        "category": finding.get("category"), "boundary": finding.get("boundary"),
+        "data_leaves_app": feasible, "channel": channel,
+        "sink_semantics": semantic, "boundary_state": state,
+    }
+
+
 def write_extended_outputs(result, output_dir, native_reports=None, compact=False):
     """Write derived artifacts, with an intentionally small default view."""
     output_dir = Path(output_dir)
@@ -305,18 +328,9 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
         for finding in findings:
             if finding.get("kind") != "sink":
                 continue
-            feasible, channel = classify_sink_boundary(finding)
-            if channel == "exported_broadcast_or_component":
-                feasible = feasible and any(
-                    component.get("exported") is True
-                    for component in manifest.get("components", [])
-                )
-            record = {
-                "api": finding.get("api"), "symbol": finding.get("symbol"),
-                "category": finding.get("category"), "boundary": finding.get("boundary"),
-                "data_leaves_app": feasible, "channel": channel,
-            }
+            record = _boundary_record(finding, manifest)
             boundary_records.append(record)
+            channel = record["channel"]
             boundary_counts[channel] = boundary_counts.get(channel, 0) + 1
         _write_json(findings_dir / "external_boundaries.json", {
             "schema_version": "0.1", "sink_count": len(boundary_records),
@@ -324,6 +338,10 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
         })
 
     if not compact:
+        _write_json(graphs_dir / "candidate_graph.json",
+                    result.get("candidate_graph") or build_candidate_graph(paths))
+        _write_json(findings_dir / "source_sink_graph.json",
+                    result.get("source_sink_graph") or build_source_sink_graph(paths))
         # Additive views for consumers that only accept caller/callee
         # relationships. Source/sink views are kept under modular/findings.
         graph_view, source_sink_view = _caller_callee_views(result)
@@ -337,15 +355,9 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
     for finding in findings:
         if finding.get("kind") != "sink":
             continue
-        feasible, channel = classify_sink_boundary(finding)
-        if channel == "exported_broadcast_or_component":
-            feasible = feasible and any(c.get("exported") is True for c in manifest.get("components", []))
-        record = {
-            "api": finding.get("api"), "symbol": finding.get("symbol"),
-            "category": finding.get("category"), "boundary": finding.get("boundary"),
-            "data_leaves_app": feasible, "channel": channel,
-        }
+        record = _boundary_record(finding, manifest)
         boundary_records.append(record)
+        channel = record["channel"]
         boundary_counts[channel] = boundary_counts.get(channel, 0) + 1
     _write_json(java_dir / "manifest.json", manifest)
     if not compact:
@@ -356,9 +368,9 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
     if not compact:
         _write_json(analysis_dir / "ir.json", advanced.get("ir", {}))
         _write_json(analysis_dir / "points_to.json", advanced.get("points_to", {}))
-        _write_json(analysis_dir / "icc_resolution.json", advanced.get("icc_resolution", {}))
-        _write_json(analysis_dir / "intent_extras_resolution.json", advanced.get("intent_extras_resolution", {}))
-        _write_json(analysis_dir / "lifecycle_resolution.json", advanced.get("lifecycle_resolution", {}))
+        (analysis_dir / "icc_resolution.json").unlink(missing_ok=True)
+        (analysis_dir / "intent_extras_resolution.json").unlink(missing_ok=True)
+        (analysis_dir / "lifecycle_resolution.json").unlink(missing_ok=True)
         _write_json(analysis_dir / "reflection_resolution.json", advanced.get("reflection_resolution", {}))
         _write_json(analysis_dir / "dynamic_loading_resolution.json",
                     advanced.get("dynamic_loading_resolution", {}))
@@ -369,12 +381,13 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
         _write_json(analysis_dir / "jni_state_bindings.json", advanced.get("jni_state_bindings", {}))
         _write_json(analysis_dir / "jni_value_transfers.json", advanced.get("jni_value_transfers", {}))
         _write_json(analysis_dir / "native_side_effects.json", advanced.get("native_side_effects", {}))
-        _write_json(analysis_dir / "indirect_calls.json", advanced.get("indirect_calls", {}))
-        _write_json(analysis_dir / "dispatch_targets.json", advanced.get("dispatch_targets", {}))
+        (analysis_dir / "indirect_calls.json").unlink(missing_ok=True)
+        (analysis_dir / "dispatch_targets.json").unlink(missing_ok=True)
         _write_json(analysis_dir / "cross_language_flow.json", advanced.get("cross_language_flow", {}))
         _write_json(analysis_dir / "buffer_string_flow.json", advanced.get("buffer_string_flow", {}))
         _write_json(analysis_dir / "constant_propagation.json", advanced.get("constant_propagation", {}))
-        _write_json(analysis_dir / "byte_flow.json", advanced.get("byte_flow", {}))
+        # Byte-flow evidence is no longer part of the public report surface.
+        (analysis_dir / "byte_flow.json").unlink(missing_ok=True)
     # Remove the obsolete runtime sidecar when reusing an older output
     # directory.  Current analyses are static-only and never recreate it.
     (analysis_dir / "runtime_validation.json").unlink(missing_ok=True)
@@ -386,8 +399,6 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
         "counts": statistics,
         "static_flow": result.get("static_flow", {}),
         "boundary_channels": boundary_counts,
-        "lifecycle_callback_count": len(static_features.get("lifecycle", {}).get("callbacks", [])),
-        "icc_operation_count": len(static_features.get("icc", {}).get("operations", [])),
         "reflection_use_count": len(static_features.get("reflection", {}).get("uses", [])),
         "dynamic_loading_count": len(static_features.get("dynamic_loading", {}).get("uses", [])),
     })
@@ -401,7 +412,7 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
     _write_json(core_dir / "summary.json", {
         "schema_version": "0.1", "input": result.get("input"),
         "statistics": statistics, "candidate_path_count": len(paths),
-        "external_boundary_count": sum(1 for x in boundary_records if x["data_leaves_app"]),
+        "external_boundary_count": sum(1 for x in boundary_records if x["data_leaves_app"] is True),
         "error_count": len(errors), "backend": result.get("backend"),
     })
     _write_json(core_dir / "provenance.json", {
@@ -424,7 +435,7 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
     # Decompose the complete analysis into independently consumable artifacts.
     # This is additive; analysis.json remains the canonical combined report.
     path_output = ([compact_candidate_path(path) for path in paths]
-                   if compact else paths)
+                   if compact else [strip_removed_flow_report_fields(path) for path in paths])
     _write_json(analysis_dir / "paths.json", {
         "count": len(paths), "paths": path_output,
     })
@@ -441,13 +452,11 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
             "bridges": [], "unresolved": [],
         }))
         _write_json(analysis_dir / "registered_jni.json", advanced.get("registered_jni", {}))
-        _write_json(analysis_dir / "lifecycle.json",
-                    result.get("static_features", {}).get("lifecycle", {}))
-        _write_json(analysis_dir / "icc.json",
-                    result.get("static_features", {}).get("icc", {}))
-        _write_json(analysis_dir / "icc_resolution.json", advanced.get("icc_resolution", {}))
-        _write_json(analysis_dir / "intent_extras_resolution.json", advanced.get("intent_extras_resolution", {}))
-        _write_json(analysis_dir / "lifecycle_resolution.json", advanced.get("lifecycle_resolution", {}))
+        (analysis_dir / "lifecycle.json").unlink(missing_ok=True)
+        (analysis_dir / "icc.json").unlink(missing_ok=True)
+        (analysis_dir / "icc_resolution.json").unlink(missing_ok=True)
+        (analysis_dir / "intent_extras_resolution.json").unlink(missing_ok=True)
+        (analysis_dir / "lifecycle_resolution.json").unlink(missing_ok=True)
         _write_json(analysis_dir / "ir.json", advanced.get("ir", {}))
         _write_json(analysis_dir / "points_to.json", advanced.get("points_to", {}))
         _write_json(analysis_dir / "reflection_resolution.json", advanced.get("reflection_resolution", {}))

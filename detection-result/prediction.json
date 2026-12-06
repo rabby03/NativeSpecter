@@ -1,0 +1,3678 @@
+{
+  "verdict": "malicious",
+  "probability": 0.7158870100975037,
+  "graph_malware_probability": 0.7100845575332642,
+  "candidate_path_count": 24,
+  "path_status": "candidate_paths_scored",
+  "malicious_paths": [
+    {
+      "path_id": "path_0000",
+      "malicious_probability": 0.510546088218689,
+      "malicious": true,
+      "nodes": [
+        "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_Backdoor_PersistenceAndEvents",
+        "symbol": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+        "category": "backdoor_java_system_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0001",
+      "malicious_probability": 0.5139158368110657,
+      "malicious": true,
+      "nodes": [
+        "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_SmsSurveillance_DeliveryCallbacks",
+        "symbol": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+        "category": "sms_surveillance_java_delivery_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0007",
+      "malicious_probability": 0.5112825632095337,
+      "malicious": true,
+      "nodes": [
+        "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_ScreenActivityMonitor_ScreenPower",
+        "symbol": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "category": "screen_activity_monitor_java_power_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0018",
+      "malicious_probability": 0.5118891000747681,
+      "malicious": true,
+      "nodes": [
+        "Ljava/io/FileInputStream;->read([B)I",
+        "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_Spyware_VpnTrafficInput",
+        "symbol": "Ljava/io/FileInputStream;->read([B)I",
+        "category": "spyware_vpn_traffic_input",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0019",
+      "malicious_probability": 0.505190908908844,
+      "malicious": true,
+      "nodes": [
+        "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_RemoteShell_CommandAndTerminalSources",
+        "symbol": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+        "category": "remote_shell_java_command_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0020",
+      "malicious_probability": 0.505190908908844,
+      "malicious": true,
+      "nodes": [
+        "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_RemoteShell_CommandAndTerminalSources",
+        "symbol": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+        "category": "remote_shell_java_command_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0021",
+      "malicious_probability": 0.5057463645935059,
+      "malicious": true,
+      "nodes": [
+        "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_RemoteShell_CommandAndTerminalSources",
+        "symbol": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+        "category": "remote_shell_java_command_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0022",
+      "malicious_probability": 0.517649233341217,
+      "malicious": true,
+      "nodes": [
+        "Ljava/lang/System;->currentTimeMillis()J",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_AntiDebug_DeviceAndTimingSources",
+        "symbol": "Ljava/lang/System;->currentTimeMillis()J",
+        "category": "anti_debugging_java_context_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0023",
+      "malicious_probability": 0.5021094083786011,
+      "malicious": true,
+      "nodes": [
+        "libbot.so:sendmsg"
+      ],
+      "source": {
+        "api": "Native_ClipboardSpyware_SharedMemory",
+        "symbol": "libbot.so:sendmsg",
+        "category": "clipboard_spyware_native_shared_memory_source",
+        "api_type": "native_or_legacy",
+        "api_domain": "native_or_legacy",
+        "api_library": "bionic_libc_linux"
+      },
+      "sink": {
+        "api": "send",
+        "symbol": "libbot.so:sendmsg",
+        "category": "network_output",
+        "api_type": "native_or_legacy",
+        "api_domain": "native_or_legacy",
+        "api_library": "bionic_libc",
+        "taint_parameter": "buf",
+        "boundary": "network_output"
+      },
+      "boundary": "native_or_legacy_to_native_or_legacy",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    }
+  ],
+  "path_scores": [
+    {
+      "path_id": "path_0000",
+      "malicious_probability": 0.510546088218689,
+      "malicious": true,
+      "nodes": [
+        "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_Backdoor_PersistenceAndEvents",
+        "symbol": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+        "category": "backdoor_java_system_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0001",
+      "malicious_probability": 0.5139158368110657,
+      "malicious": true,
+      "nodes": [
+        "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_SmsSurveillance_DeliveryCallbacks",
+        "symbol": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+        "category": "sms_surveillance_java_delivery_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0002",
+      "malicious_probability": 0.4777318239212036,
+      "malicious": false,
+      "nodes": [
+        "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+        "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;"
+      ],
+      "source": {
+        "api": "Java_BrowserSpyware_TabsIntent",
+        "symbol": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "category": "browser_spyware_java_navigation_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_intent_customtabs"
+      },
+      "sink": {
+        "api": "Java_Bloatware_NotificationOutput",
+        "symbol": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+        "category": "bloatware_notification_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "notification_content",
+        "boundary": "notification_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0003",
+      "malicious_probability": 0.4900587499141693,
+      "malicious": false,
+      "nodes": [
+        "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+        "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V"
+      ],
+      "source": {
+        "api": "Java_BrowserSpyware_TabsIntent",
+        "symbol": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "category": "browser_spyware_java_navigation_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_intent_customtabs"
+      },
+      "sink": {
+        "api": "Java_NotificationManager_post",
+        "symbol": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+        "category": "adware_notification_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "notification_content",
+        "boundary": "notification_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0004",
+      "malicious_probability": 0.49674680829048157,
+      "malicious": false,
+      "nodes": [
+        "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_BrowserSpyware_TabsIntent",
+        "symbol": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "category": "browser_spyware_java_navigation_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_intent_customtabs"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0005",
+      "malicious_probability": 0.47707313299179077,
+      "malicious": false,
+      "nodes": [
+        "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+        "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;"
+      ],
+      "source": {
+        "api": "Java_ScreenActivityMonitor_ScreenPower",
+        "symbol": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "category": "screen_activity_monitor_java_power_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Bloatware_NotificationOutput",
+        "symbol": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+        "category": "bloatware_notification_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "notification_content",
+        "boundary": "notification_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0006",
+      "malicious_probability": 0.49705415964126587,
+      "malicious": false,
+      "nodes": [
+        "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+        "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V"
+      ],
+      "source": {
+        "api": "Java_ScreenActivityMonitor_ScreenPower",
+        "symbol": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "category": "screen_activity_monitor_java_power_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_NotificationManager_post",
+        "symbol": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+        "category": "adware_notification_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "notification_content",
+        "boundary": "notification_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0007",
+      "malicious_probability": 0.5112825632095337,
+      "malicious": true,
+      "nodes": [
+        "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_ScreenActivityMonitor_ScreenPower",
+        "symbol": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "category": "screen_activity_monitor_java_power_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0008",
+      "malicious_probability": 0.4746764302253723,
+      "malicious": false,
+      "nodes": [
+        "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+        "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;"
+      ],
+      "source": {
+        "api": "Java_LogTampering_LogAndEventSources",
+        "symbol": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "category": "log_tampering_java_log_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_logging_api"
+      },
+      "sink": {
+        "api": "Java_Bloatware_NotificationOutput",
+        "symbol": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+        "category": "bloatware_notification_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "notification_content",
+        "boundary": "notification_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0009",
+      "malicious_probability": 0.4928540289402008,
+      "malicious": false,
+      "nodes": [
+        "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+        "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V"
+      ],
+      "source": {
+        "api": "Java_LogTampering_LogAndEventSources",
+        "symbol": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "category": "log_tampering_java_log_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_logging_api"
+      },
+      "sink": {
+        "api": "Java_NotificationManager_post",
+        "symbol": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+        "category": "adware_notification_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "notification_content",
+        "boundary": "notification_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0010",
+      "malicious_probability": 0.4956565201282501,
+      "malicious": false,
+      "nodes": [
+        "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_LogTampering_LogAndEventSources",
+        "symbol": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "category": "log_tampering_java_log_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_logging_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0011",
+      "malicious_probability": 0.4933401644229889,
+      "malicious": false,
+      "nodes": [
+        "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+        "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_LogTampering_LogAndEventSources",
+        "symbol": "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+        "category": "log_tampering_java_log_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_logging_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0012",
+      "malicious_probability": 0.47958576679229736,
+      "malicious": false,
+      "nodes": [
+        "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+        "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;"
+      ],
+      "source": {
+        "api": "Java_LogTampering_LogAndEventSources",
+        "symbol": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "category": "log_tampering_java_log_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_logging_api"
+      },
+      "sink": {
+        "api": "Java_Bloatware_NotificationOutput",
+        "symbol": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+        "category": "bloatware_notification_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "notification_content",
+        "boundary": "notification_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0013",
+      "malicious_probability": 0.49014338850975037,
+      "malicious": false,
+      "nodes": [
+        "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+        "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V"
+      ],
+      "source": {
+        "api": "Java_LogTampering_LogAndEventSources",
+        "symbol": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "category": "log_tampering_java_log_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_logging_api"
+      },
+      "sink": {
+        "api": "Java_NotificationManager_post",
+        "symbol": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+        "category": "adware_notification_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "notification_content",
+        "boundary": "notification_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0014",
+      "malicious_probability": 0.49502503871917725,
+      "malicious": false,
+      "nodes": [
+        "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_LogTampering_LogAndEventSources",
+        "symbol": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "category": "log_tampering_java_log_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_logging_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0015",
+      "malicious_probability": 0.49909910559654236,
+      "malicious": false,
+      "nodes": [
+        "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_LogTampering_LogAndEventSources",
+        "symbol": "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+        "category": "log_tampering_java_log_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_logging_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0016",
+      "malicious_probability": 0.4962069094181061,
+      "malicious": false,
+      "nodes": [
+        "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+        "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+        "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;"
+      ],
+      "source": {
+        "api": "Java_Keylogger_TextInput",
+        "symbol": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+        "category": "keylogger_java_text_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Spyware_ClipboardOutput",
+        "symbol": "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+        "category": "spyware_clipboard_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "clipboard_data",
+        "boundary": "clipboard_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0017",
+      "malicious_probability": 0.4962069094181061,
+      "malicious": false,
+      "nodes": [
+        "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+        "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+        "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V"
+      ],
+      "source": {
+        "api": "Java_Keylogger_TextInput",
+        "symbol": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+        "category": "keylogger_java_text_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_ClipboardManager_setPrimaryClip",
+        "symbol": "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V",
+        "category": "java_clipboard_output",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "clip_data",
+        "boundary": "clipboard_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0018",
+      "malicious_probability": 0.5118891000747681,
+      "malicious": true,
+      "nodes": [
+        "Ljava/io/FileInputStream;->read([B)I",
+        "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_Spyware_VpnTrafficInput",
+        "symbol": "Ljava/io/FileInputStream;->read([B)I",
+        "category": "spyware_vpn_traffic_input",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0019",
+      "malicious_probability": 0.505190908908844,
+      "malicious": true,
+      "nodes": [
+        "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_RemoteShell_CommandAndTerminalSources",
+        "symbol": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+        "category": "remote_shell_java_command_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0020",
+      "malicious_probability": 0.505190908908844,
+      "malicious": true,
+      "nodes": [
+        "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_RemoteShell_CommandAndTerminalSources",
+        "symbol": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+        "category": "remote_shell_java_command_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0021",
+      "malicious_probability": 0.5057463645935059,
+      "malicious": true,
+      "nodes": [
+        "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_RemoteShell_CommandAndTerminalSources",
+        "symbol": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+        "category": "remote_shell_java_command_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0022",
+      "malicious_probability": 0.517649233341217,
+      "malicious": true,
+      "nodes": [
+        "Ljava/lang/System;->currentTimeMillis()J",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+      ],
+      "source": {
+        "api": "Java_AntiDebug_DeviceAndTimingSources",
+        "symbol": "Ljava/lang/System;->currentTimeMillis()J",
+        "category": "anti_debugging_java_context_source",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api"
+      },
+      "sink": {
+        "api": "Java_Stalkerware_LocationSharing",
+        "symbol": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "category": "stalkerware_location_reporting",
+        "api_type": "java_api",
+        "api_domain": "java_api",
+        "api_library": "android_java_api",
+        "taint_parameter": "location_report",
+        "boundary": "network_output"
+      },
+      "boundary": "java_api_to_java_api",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    },
+    {
+      "path_id": "path_0023",
+      "malicious_probability": 0.5021094083786011,
+      "malicious": true,
+      "nodes": [
+        "libbot.so:sendmsg"
+      ],
+      "source": {
+        "api": "Native_ClipboardSpyware_SharedMemory",
+        "symbol": "libbot.so:sendmsg",
+        "category": "clipboard_spyware_native_shared_memory_source",
+        "api_type": "native_or_legacy",
+        "api_domain": "native_or_legacy",
+        "api_library": "bionic_libc_linux"
+      },
+      "sink": {
+        "api": "send",
+        "symbol": "libbot.so:sendmsg",
+        "category": "network_output",
+        "api_type": "native_or_legacy",
+        "api_domain": "native_or_legacy",
+        "api_library": "bionic_libc",
+        "taint_parameter": "buf",
+        "boundary": "network_output"
+      },
+      "boundary": "native_or_legacy_to_native_or_legacy",
+      "data_flow": {},
+      "boundary_evidence": {
+        "external_component_count": 0
+      }
+    }
+  ],
+  "analysis_quality": "compact_indexed_graph",
+  "candidate_graph": {
+    "schema_version": "1.0",
+    "kind": "candidate_graph",
+    "nodes": [
+      {
+        "id": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+        "name": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0000"
+        ]
+      },
+      {
+        "id": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+        "name": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+        "roles": [
+          "sink"
+        ],
+        "path_ids": [
+          "path_0002",
+          "path_0005",
+          "path_0008",
+          "path_0012"
+        ]
+      },
+      {
+        "id": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+        "name": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+        "roles": [
+          "sink"
+        ],
+        "path_ids": [
+          "path_0003",
+          "path_0006",
+          "path_0009",
+          "path_0013"
+        ]
+      },
+      {
+        "id": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+        "name": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0001"
+        ]
+      },
+      {
+        "id": "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+        "name": "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+        "roles": [
+          "sink"
+        ],
+        "path_ids": [
+          "path_0016"
+        ]
+      },
+      {
+        "id": "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V",
+        "name": "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V",
+        "roles": [
+          "sink"
+        ],
+        "path_ids": [
+          "path_0017"
+        ]
+      },
+      {
+        "id": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "name": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0002",
+          "path_0003",
+          "path_0004"
+        ]
+      },
+      {
+        "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "roles": [
+          "sink"
+        ],
+        "path_ids": [
+          "path_0000",
+          "path_0001",
+          "path_0004",
+          "path_0007",
+          "path_0010",
+          "path_0011",
+          "path_0014",
+          "path_0015",
+          "path_0018",
+          "path_0019",
+          "path_0020",
+          "path_0021",
+          "path_0022"
+        ]
+      },
+      {
+        "id": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "name": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0005",
+          "path_0006",
+          "path_0007"
+        ]
+      },
+      {
+        "id": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "name": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0008",
+          "path_0009",
+          "path_0010"
+        ]
+      },
+      {
+        "id": "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+        "name": "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0011"
+        ]
+      },
+      {
+        "id": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "name": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0012",
+          "path_0013",
+          "path_0014"
+        ]
+      },
+      {
+        "id": "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+        "name": "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0015"
+        ]
+      },
+      {
+        "id": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+        "name": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0016",
+          "path_0017"
+        ]
+      },
+      {
+        "id": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "name": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0002",
+          "path_0003",
+          "path_0004",
+          "path_0012",
+          "path_0013",
+          "path_0014"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0019",
+          "path_0020"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0020"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0019"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0019",
+          "path_0020"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0000",
+          "path_0001",
+          "path_0002",
+          "path_0003",
+          "path_0004",
+          "path_0007",
+          "path_0010",
+          "path_0012",
+          "path_0013",
+          "path_0014",
+          "path_0015",
+          "path_0019",
+          "path_0020",
+          "path_0021",
+          "path_0022"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0002",
+          "path_0008",
+          "path_0012"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0003",
+          "path_0009",
+          "path_0013"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0010",
+          "path_0015",
+          "path_0021"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0002",
+          "path_0003",
+          "path_0007",
+          "path_0008",
+          "path_0009",
+          "path_0012",
+          "path_0013"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0000",
+          "path_0001",
+          "path_0022"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0000",
+          "path_0001",
+          "path_0022"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0018"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0018"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0011",
+          "path_0018"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0016",
+          "path_0017"
+        ]
+      },
+      {
+        "id": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+        "name": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+        "roles": [
+          "intermediate"
+        ],
+        "path_ids": [
+          "path_0005",
+          "path_0006"
+        ]
+      },
+      {
+        "id": "Ljava/io/FileInputStream;->read([B)I",
+        "name": "Ljava/io/FileInputStream;->read([B)I",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0018"
+        ]
+      },
+      {
+        "id": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+        "name": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0019"
+        ]
+      },
+      {
+        "id": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+        "name": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0020"
+        ]
+      },
+      {
+        "id": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+        "name": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0021"
+        ]
+      },
+      {
+        "id": "Ljava/lang/System;->currentTimeMillis()J",
+        "name": "Ljava/lang/System;->currentTimeMillis()J",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0022"
+        ]
+      },
+      {
+        "id": "libbot.so:sendmsg",
+        "name": "libbot.so:sendmsg",
+        "roles": [
+          "source"
+        ],
+        "path_ids": [
+          "path_0023"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "caller": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "path_ids": [
+          "path_0000"
+        ]
+      },
+      {
+        "caller": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "path_ids": [
+          "path_0001"
+        ]
+      },
+      {
+        "caller": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "callee": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "path_ids": [
+          "path_0002",
+          "path_0003",
+          "path_0004"
+        ]
+      },
+      {
+        "caller": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "path_ids": [
+          "path_0007"
+        ]
+      },
+      {
+        "caller": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+        "path_ids": [
+          "path_0005",
+          "path_0006"
+        ]
+      },
+      {
+        "caller": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "path_ids": [
+          "path_0010"
+        ]
+      },
+      {
+        "caller": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "path_ids": [
+          "path_0008",
+          "path_0009"
+        ]
+      },
+      {
+        "caller": "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+        "path_ids": [
+          "path_0011"
+        ]
+      },
+      {
+        "caller": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "callee": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "path_ids": [
+          "path_0012",
+          "path_0013",
+          "path_0014"
+        ]
+      },
+      {
+        "caller": "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "path_ids": [
+          "path_0015"
+        ]
+      },
+      {
+        "caller": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+        "path_ids": [
+          "path_0016",
+          "path_0017"
+        ]
+      },
+      {
+        "caller": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0002",
+          "path_0003",
+          "path_0004",
+          "path_0012",
+          "path_0013",
+          "path_0014"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0019",
+          "path_0020"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0020"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0019"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0019",
+          "path_0020"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "path_ids": [
+          "path_0000",
+          "path_0001",
+          "path_0004",
+          "path_0007",
+          "path_0010",
+          "path_0014",
+          "path_0015",
+          "path_0019",
+          "path_0020",
+          "path_0021",
+          "path_0022"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "path_ids": [
+          "path_0002",
+          "path_0003",
+          "path_0012",
+          "path_0013"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+        "callee": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+        "path_ids": [
+          "path_0002",
+          "path_0008",
+          "path_0012"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+        "callee": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+        "path_ids": [
+          "path_0003",
+          "path_0009",
+          "path_0013"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0010",
+          "path_0015",
+          "path_0021"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0007"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+        "path_ids": [
+          "path_0002",
+          "path_0008",
+          "path_0012"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+        "path_ids": [
+          "path_0003",
+          "path_0009",
+          "path_0013"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0000",
+          "path_0001",
+          "path_0022"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+        "path_ids": [
+          "path_0000",
+          "path_0001",
+          "path_0022"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+        "path_ids": [
+          "path_0018"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+        "path_ids": [
+          "path_0018"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+        "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+        "path_ids": [
+          "path_0011",
+          "path_0018"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+        "callee": "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+        "path_ids": [
+          "path_0016"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+        "callee": "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V",
+        "path_ids": [
+          "path_0017"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+        "callee": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+        "path_ids": [
+          "path_0005"
+        ]
+      },
+      {
+        "caller": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+        "callee": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+        "path_ids": [
+          "path_0006"
+        ]
+      },
+      {
+        "caller": "Ljava/io/FileInputStream;->read([B)I",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+        "path_ids": [
+          "path_0018"
+        ]
+      },
+      {
+        "caller": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "path_ids": [
+          "path_0019"
+        ]
+      },
+      {
+        "caller": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+        "path_ids": [
+          "path_0020"
+        ]
+      },
+      {
+        "caller": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+        "path_ids": [
+          "path_0021"
+        ]
+      },
+      {
+        "caller": "Ljava/lang/System;->currentTimeMillis()J",
+        "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+        "path_ids": [
+          "path_0022"
+        ]
+      }
+    ],
+    "roots": [
+      "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+      "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+      "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+      "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+      "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+      "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+      "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+      "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+      "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+      "Ljava/io/FileInputStream;->read([B)I",
+      "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+      "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+      "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+      "Ljava/lang/System;->currentTimeMillis()J",
+      "libbot.so:sendmsg"
+    ],
+    "sink_nodes": [
+      "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+      "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+      "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+      "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V",
+      "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+      "libbot.so:sendmsg"
+    ],
+    "statistics": {
+      "node_count": 37,
+      "edge_count": 38,
+      "source_count": 15,
+      "sink_count": 6,
+      "shared_node_count": 21,
+      "branch_count": 6
+    }
+  },
+  "source_sink_graph": {
+    "schema_version": "1.0",
+    "kind": "source_sink_forest",
+    "trees": [
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+            "name": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0000"
+            ]
+          },
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0000"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0000"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0000"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0000"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "path_ids": [
+              "path_0000"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0000"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0000"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "path_ids": [
+              "path_0000"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 5,
+          "edge_count": 4,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Landroid/app/AlarmManager;->set(I J Landroid/app/PendingIntent;)V",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+            "name": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0001"
+            ]
+          },
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0001"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0001"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0001"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0001"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "path_ids": [
+              "path_0001"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0001"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0001"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "path_ids": [
+              "path_0001"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 5,
+          "edge_count": 4,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Landroid/app/PendingIntent;->getBroadcast(Landroid/content/Context; I Landroid/content/Intent; I)Landroid/app/PendingIntent;",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "name": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0002"
+            ]
+          },
+          {
+            "id": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "name": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0003"
+            ]
+          },
+          {
+            "id": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+            "name": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0002",
+              "path_0003",
+              "path_0004"
+            ]
+          },
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0004"
+            ]
+          },
+          {
+            "id": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+            "name": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0002",
+              "path_0003",
+              "path_0004"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0002",
+              "path_0003",
+              "path_0004"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0002"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0003"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0002",
+              "path_0003"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+            "callee": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+            "path_ids": [
+              "path_0002",
+              "path_0003",
+              "path_0004"
+            ]
+          },
+          {
+            "caller": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0002",
+              "path_0003",
+              "path_0004"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0004"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "path_ids": [
+              "path_0002",
+              "path_0003"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "callee": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "path_ids": [
+              "path_0002"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "callee": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "path_ids": [
+              "path_0003"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "path_ids": [
+              "path_0002"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "path_ids": [
+              "path_0003"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/content/Intent;->getData()Landroid/net/Uri;"
+        ],
+        "sink_nodes": [
+          "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+          "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 9,
+          "edge_count": 8,
+          "source_count": 1,
+          "sink_count": 3,
+          "shared_node_count": 4,
+          "branch_count": 2
+        },
+        "source": "Landroid/content/Intent;->getData()Landroid/net/Uri;",
+        "sink_leaves": [
+          "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+          "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "name": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0005"
+            ]
+          },
+          {
+            "id": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "name": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0006"
+            ]
+          },
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0007"
+            ]
+          },
+          {
+            "id": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+            "name": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0005",
+              "path_0006",
+              "path_0007"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0007"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0007"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0005",
+              "path_0006"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "path_ids": [
+              "path_0007"
+            ]
+          },
+          {
+            "caller": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+            "path_ids": [
+              "path_0005",
+              "path_0006"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0007"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0007"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+            "callee": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "path_ids": [
+              "path_0005"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/PersistService;->onCreate()V",
+            "callee": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "path_ids": [
+              "path_0006"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;"
+        ],
+        "sink_nodes": [
+          "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+          "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 7,
+          "edge_count": 6,
+          "source_count": 1,
+          "sink_count": 3,
+          "shared_node_count": 2,
+          "branch_count": 2
+        },
+        "source": "Landroid/os/PowerManager;->newWakeLock(I Ljava/lang/String;)Landroid/os/PowerManager$WakeLock;",
+        "sink_leaves": [
+          "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+          "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "name": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0008"
+            ]
+          },
+          {
+            "id": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "name": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0009"
+            ]
+          },
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0010"
+            ]
+          },
+          {
+            "id": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+            "name": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0008",
+              "path_0009",
+              "path_0010"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0010"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0008"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0009"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0010"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0008",
+              "path_0009"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "path_ids": [
+              "path_0010"
+            ]
+          },
+          {
+            "caller": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "path_ids": [
+              "path_0008",
+              "path_0009"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0010"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "callee": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "path_ids": [
+              "path_0008"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "callee": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "path_ids": [
+              "path_0009"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0010"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "path_ids": [
+              "path_0008"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "path_ids": [
+              "path_0009"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I"
+        ],
+        "sink_nodes": [
+          "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+          "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 9,
+          "edge_count": 8,
+          "source_count": 1,
+          "sink_count": 3,
+          "shared_node_count": 2,
+          "branch_count": 2
+        },
+        "source": "Landroid/util/Log;->d(Ljava/lang/String; Ljava/lang/String;)I",
+        "sink_leaves": [
+          "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+          "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0011"
+            ]
+          },
+          {
+            "id": "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+            "name": "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0011"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0011"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+            "path_ids": [
+              "path_0011"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0011"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 3,
+          "edge_count": 2,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Landroid/util/Log;->e(Ljava/lang/String; Ljava/lang/String;)I",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "name": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0012"
+            ]
+          },
+          {
+            "id": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "name": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0013"
+            ]
+          },
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0014"
+            ]
+          },
+          {
+            "id": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+            "name": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0012",
+              "path_0013",
+              "path_0014"
+            ]
+          },
+          {
+            "id": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+            "name": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0012",
+              "path_0013",
+              "path_0014"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0012",
+              "path_0013",
+              "path_0014"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0012"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0013"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0012",
+              "path_0013"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+            "callee": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+            "path_ids": [
+              "path_0012",
+              "path_0013",
+              "path_0014"
+            ]
+          },
+          {
+            "caller": "Landroidx/localbroadcastmanager/content/LocalBroadcastManager;->sendBroadcast(Landroid/content/Intent;)Z",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0012",
+              "path_0013",
+              "path_0014"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0014"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "path_ids": [
+              "path_0012",
+              "path_0013"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "callee": "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+            "path_ids": [
+              "path_0012"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "callee": "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+            "path_ids": [
+              "path_0013"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->buildNotification()Landroid/app/Notification;",
+            "path_ids": [
+              "path_0012"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onCreate()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->createNotificationChannel()V",
+            "path_ids": [
+              "path_0013"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I"
+        ],
+        "sink_nodes": [
+          "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+          "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 9,
+          "edge_count": 8,
+          "source_count": 1,
+          "sink_count": 3,
+          "shared_node_count": 4,
+          "branch_count": 2
+        },
+        "source": "Landroid/util/Log;->v(Ljava/lang/String; Ljava/lang/String;)I",
+        "sink_leaves": [
+          "Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+          "Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0015"
+            ]
+          },
+          {
+            "id": "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+            "name": "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0015"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0015"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0015"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "path_ids": [
+              "path_0015"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0015"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0015"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 4,
+          "edge_count": 3,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Landroid/util/Log;->w(Ljava/lang/String; Ljava/lang/String;)I",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+            "name": "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0016"
+            ]
+          },
+          {
+            "id": "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V",
+            "name": "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0017"
+            ]
+          },
+          {
+            "id": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+            "name": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0016",
+              "path_0017"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0016",
+              "path_0017"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+            "path_ids": [
+              "path_0016",
+              "path_0017"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+            "callee": "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+            "path_ids": [
+              "path_0016"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/MainActivity;->copyLogs()V",
+            "callee": "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V",
+            "path_ids": [
+              "path_0017"
+            ]
+          }
+        ],
+        "roots": [
+          "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;"
+        ],
+        "sink_nodes": [
+          "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+          "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V"
+        ],
+        "statistics": {
+          "node_count": 4,
+          "edge_count": 3,
+          "source_count": 1,
+          "sink_count": 2,
+          "shared_node_count": 2,
+          "branch_count": 1
+        },
+        "source": "Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;",
+        "sink_leaves": [
+          "Landroid/content/ClipData;->newPlainText(Ljava/lang/CharSequence; Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+          "Landroid/content/ClipboardManager;->setPrimaryClip(Landroid/content/ClipData;)V"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0018"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0018"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0018"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0018"
+            ]
+          },
+          {
+            "id": "Ljava/io/FileInputStream;->read([B)I",
+            "name": "Ljava/io/FileInputStream;->read([B)I",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0018"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+            "path_ids": [
+              "path_0018"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->append(Landroid/content/Context; Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0018"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->uncaughtException(Ljava/lang/Thread; Ljava/lang/Throwable;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0018"
+            ]
+          },
+          {
+            "caller": "Ljava/io/FileInputStream;->read([B)I",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CrashHandler;->readFile(Ljava/io/File;)Ljava/lang/String;",
+            "path_ids": [
+              "path_0018"
+            ]
+          }
+        ],
+        "roots": [
+          "Ljava/io/FileInputStream;->read([B)I"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 5,
+          "edge_count": 4,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Ljava/io/FileInputStream;->read([B)I",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "id": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+            "name": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0019"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0019"
+            ]
+          },
+          {
+            "caller": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$1$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+            "path_ids": [
+              "path_0019"
+            ]
+          }
+        ],
+        "roots": [
+          "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 6,
+          "edge_count": 5,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Ljava/lang/Process;->getErrorStream()Ljava/io/InputStream;",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "id": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+            "name": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0020"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->drain(Ljava/io/InputStream; Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->access$100(Lcom/xeps7mcm7/rv8o7rnt/CoreService; Ljava/lang/String;)V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0020"
+            ]
+          },
+          {
+            "caller": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService$StreamDrainer;->lambda$run$0$com-xeps7mcm7-rv8o7rnt-CoreService$StreamDrainer()V",
+            "path_ids": [
+              "path_0020"
+            ]
+          }
+        ],
+        "roots": [
+          "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 6,
+          "edge_count": 5,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Ljava/lang/Process;->getInputStream()Ljava/io/InputStream;",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0021"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0021"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0021"
+            ]
+          },
+          {
+            "id": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+            "name": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0021"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0021"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0021"
+            ]
+          },
+          {
+            "caller": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->doWork()V",
+            "path_ids": [
+              "path_0021"
+            ]
+          }
+        ],
+        "roots": [
+          "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 4,
+          "edge_count": 3,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Ljava/lang/ProcessBuilder;->start()Ljava/lang/Process;",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "name": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "roles": [
+              "sink"
+            ],
+            "path_ids": [
+              "path_0022"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0022"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0022"
+            ]
+          },
+          {
+            "id": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "name": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "roles": [
+              "intermediate"
+            ],
+            "path_ids": [
+              "path_0022"
+            ]
+          },
+          {
+            "id": "Ljava/lang/System;->currentTimeMillis()J",
+            "name": "Ljava/lang/System;->currentTimeMillis()J",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0022"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "callee": "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;",
+            "path_ids": [
+              "path_0022"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->broadcastLog(Ljava/lang/String;)V",
+            "path_ids": [
+              "path_0022"
+            ]
+          },
+          {
+            "caller": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->onDestroy()V",
+            "path_ids": [
+              "path_0022"
+            ]
+          },
+          {
+            "caller": "Ljava/lang/System;->currentTimeMillis()J",
+            "callee": "Lcom/xeps7mcm7/rv8o7rnt/CoreService;->scheduleNextAlarm()V",
+            "path_ids": [
+              "path_0022"
+            ]
+          }
+        ],
+        "roots": [
+          "Ljava/lang/System;->currentTimeMillis()J"
+        ],
+        "sink_nodes": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ],
+        "statistics": {
+          "node_count": 5,
+          "edge_count": 4,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "Ljava/lang/System;->currentTimeMillis()J",
+        "sink_leaves": [
+          "Landroid/content/Intent;->putExtra(Ljava/lang/String; Ljava/lang/String;)Landroid/content/Intent;"
+        ]
+      },
+      {
+        "schema_version": "1.0",
+        "kind": "source_sink_tree",
+        "nodes": [
+          {
+            "id": "libbot.so:sendmsg",
+            "name": "libbot.so:sendmsg",
+            "roles": [
+              "source"
+            ],
+            "path_ids": [
+              "path_0023"
+            ]
+          }
+        ],
+        "edges": [],
+        "roots": [
+          "libbot.so:sendmsg"
+        ],
+        "sink_nodes": [
+          "libbot.so:sendmsg"
+        ],
+        "statistics": {
+          "node_count": 1,
+          "edge_count": 0,
+          "source_count": 1,
+          "sink_count": 1,
+          "shared_node_count": 0,
+          "branch_count": 0
+        },
+        "source": "libbot.so:sendmsg",
+        "sink_leaves": [
+          "libbot.so:sendmsg"
+        ]
+      }
+    ],
+    "statistics": {
+      "tree_count": 15,
+      "node_count": 82,
+      "edge_count": 67,
+      "sink_count": 6,
+      "shared_prefix_node_count": 14
+    }
+  },
+  "input": "/home/rabby/NativeSpecter/bdabc4eef28e4a6d6ff403734af600ad470667310b7cdfcb7dd1842694b5048e.apk"
+}

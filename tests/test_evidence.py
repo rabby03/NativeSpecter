@@ -38,8 +38,10 @@ def test_enrichment_marks_static_candidate_flow_supported():
     assert result[0]["data_flow"]["flow_status"] == "static_candidate"
     assert result[0]["data_flow"]["evidence_level"] == "heuristic"
     assert "staging or external transmission" in result[0]["data_flow"]["evidence_reason"]
-    assert result[0]["data_flow"]["potential_exfiltration"] is True
-    assert result[0]["data_flow"]["sink_argument"] == "data"
+    assert result[0]["data_flow"]["potential_exfiltration"] is False
+    assert result[0]["data_flow"]["potential_staging"] is True
+    assert result[0]["data_flow"]["sink_argument"] is None
+    assert result[0]["data_flow"]["catalog_taint_parameter"] == "data"
     assert "key.txt" in result[0]["sink_evidence"]["file_names"]
     assert result[0]["boundary_evidence"]["data_leaves_app"] is False
 
@@ -58,6 +60,7 @@ def test_enrichment_uses_sink_category_for_native_network_output():
     assert result[0]["boundary_evidence"] == {
         "data_leaves_app": True,
         "channel": "network_output",
+        "boundary_state": "confirmed_operation",
         "external_components": [],
     }
 

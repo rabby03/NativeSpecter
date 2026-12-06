@@ -1,0 +1,864 @@
+%% 
+%% Copyright 2019-2024 Elsevier Ltd
+%% 
+%% This file is part of the 'CAS Bundle'.
+%% --------------------------------------
+%% 
+%% It may be distributed under the conditions of the LaTeX Project Public
+%% License, either version 1.3c of this license or (at your option) any
+%% later version.  The latest version of this license is in
+%%    http://www.latex-project.org/lppl.txt
+%% and version 1.3c or later is part of all distributions of LaTeX
+%% version 1999/12/01 or later.
+%% 
+%% The list of all files belonging to the 'CAS Bundle' is
+%% given in the file `manifest.txt'.
+%% 
+%% Template article for cas-dc documentclass for 
+%% double column output.
+
+\documentclass[a4paper,fleqn]{cas-dc}
+
+% If the frontmatter runs over more than one page
+% use the longmktitle option.
+
+%\documentclass[a4paper,fleqn,longmktitle]{cas-dc}
+
+%\usepackage[numbers]{natbib}
+%\usepackage[authoryear]{natbib}
+\usepackage[authoryear,longnamesfirst]{natbib}
+\usepackage{svg}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+%%%Author macros
+\def\tsc#1{\csdef{#1}{\textsc{\lowercase{#1}}\xspace}}
+\tsc{WGM}
+\tsc{QE}
+%%%
+
+% Uncomment and use as if needed
+%\newtheorem{theorem}{Theorem}
+%\newtheorem{lemma}[theorem]{Lemma}
+%\newdefinition{rmk}{Remark}
+%\newproof{pf}{Proof}
+%\newproof{pot}{Proof of Theorem \ref{thm}}
+
+\begin{document}
+\let\WriteBookmarks\relax
+\def\floatpagepagefraction{1}
+\def\textpagefraction{.001}
+
+% Short title
+\shorttitle{}    
+
+% Short author
+\shortauthors{}  
+
+% Main title of the paper
+\title [mode = title]{Precise Malicious Path Discovery and Explainable Malware Detection in Android Applications}  
+
+% Title footnote mark
+% eg: \tnotemark[1]
+\tnotemark[1] 
+
+% Title footnote 1.
+% eg: \tnotetext[1]{Title footnote text}
+\tnotetext[1]{} 
+
+% First author
+%
+% Options: Use if required
+% eg: \author[1,3]{Author Name}[type=editor,
+%       style=chinese,
+%       auid=000,
+%       bioid=1,
+%       prefix=Sir,
+%       orcid=0000-0000-0000-0000,
+%       facebook=<facebook id>,
+%       twitter=<twitter id>,
+%       linkedin=<linkedin id>,
+%       gplus=<gplus id>]
+
+\author[1]{Mohd Fozla Rabby}%[<options>]
+
+% Corresponding author indication
+\cormark[1]
+
+% Footnote of the first author
+\fnmark[1]
+
+% Email id of the first author
+\ead{rabby2103@cseku.ac.bd}
+
+% URL of the first author
+\ead[url]{https://rabbyx.me}
+
+% Credit authorship
+% eg: \credit{Conceptualization of this study, Methodology, Software}
+\credit{Conceptualization, Methodology, Software, Data Curation, Investigation, Formal Analysis, Validation, Visualization, Writing – Original Draft, Writing – Review \& Editing}
+
+% Address/affiliation
+\affiliation[1]{organization={Khulna University},
+%          citysep={}, % Uncomment if no comma needed between city and postcode
+            postcode={9208}, 
+            state={Khulna},
+            country={Bangladesh}}
+
+
+\cortext[1]{Corresponding author}
+
+% Footnote text
+\fntext[1]{}
+
+% For a title note without a number/mark
+%\nonumnote{}
+
+% Here goes the abstract
+\begin{abstract}
+Android malware increasingly leverages native code alongside Java/Kotlin components, creating cross-language execution paths that remain challenging for conventional malware detection approaches. Existing techniques predominantly focus on Java-level APIs, permissions, and behavioral features, potentially overlooking malicious data flows involving native libraries and interactions across language boundaries. To address these limitations, this paper proposes a native-aware framework for explainable Android malware detection through precise malicious path discovery. The proposed framework integrates Java and native code analysis to identify source-to-sink relationships across Java-to-Java, Java-to-native, native-to-native, and native-to-Java execution paths. From the extracted cross-language information, candidate paths are constructed using API identities, native symbols, source and sink relationships, data-flow characteristics, and semantic descriptions of program operations. A path-based detection model subsequently distinguishes malicious and benign execution paths and identifies the specific paths contributing to malicious application behavior. Furthermore, FLAN-T5 is employed to transform the detected path information into human-readable explanations, describing the associated data flows and potentially malicious behaviors. By combining application-level malware detection, precise malicious path localization, and automated natural-language explanation, the proposed framework aims to provide a more transparent and comprehensive approach to analyzing Android applications containing both managed and native code. 
+\end{abstract}
+
+% Use if graphical abstract is present
+%\begin{graphicalabstract}
+%\includegraphics{}
+%\end{graphicalabstract}
+
+% Research highlights
+\begin{highlights}
+\item 
+\item 
+\item 
+\end{highlights}
+
+
+%\nocite{*}
+
+% Keywords
+% Each keyword is seperated by \sep
+\begin{keywords}
+ \sep \sep \sep
+\end{keywords}
+
+\maketitle
+
+% Main text
+\section{Introduction}\label{}
+
+\subsection*{Background and Motivation}
+\label{subsec:android_malware_motivation}
+
+Android has become one of the most widely adopted mobile operating systems, supporting an extensive ecosystem of applications that facilitate communication, financial transactions, personal information management, location-based services, and numerous other daily activities. The widespread integration of mobile applications into users' personal and professional lives has made Android devices attractive targets for malicious actors. Furthermore, Android applications frequently handle sensitive information, including personal messages, authentication credentials, device identifiers, financial information, and geographical locations. Consequently, ensuring the security and integrity of Android applications has become an important research concern.
+
+Over the years, Android malware has evolved from relatively simple malicious applications into increasingly sophisticated threats capable of performing complex and concealed operations. These threats include banking trojans, credential stealers, spyware, remote access trojans (RATs), SMS interception malware, and information-stealing applications. Modern malware may employ various techniques, including code obfuscation, dynamic code loading, reflection, and the integration of native libraries to conceal malicious functionality and complicate security analysis. Such capabilities enable malicious applications to collect sensitive information, manipulate device operations, and transmit unauthorized data to remote destinations while potentially disguising their activities as legitimate application functionality.
+
+Despite considerable advances in Android malware detection, identifying malicious applications remains challenging. Existing approaches commonly employ application permissions, API usage patterns, system calls, behavioral characteristics, and machine-learning-based feature representations to distinguish malicious applications from benign ones. However, the presence of an individual permission or API invocation does not necessarily establish malicious intent. For instance, accessing SMS content, device identifiers, or geographical information may be essential to legitimate application functionality. In contrast, collecting such information and transmitting it to an unauthorized external destination may indicate malicious behavior. Therefore, detecting suspicious features alone may be insufficient to establish the actual behavioral characteristics responsible for an application's maliciousness.
+
+This distinction motivates a shift from conventional application-level malware classification toward the precise identification of malicious execution paths. Rather than determining only whether an application is malicious, a comprehensive analysis should establish how sensitive information is accessed, how it propagates through application components, and how it ultimately reaches security-sensitive destinations. Identifying these relationships can provide more meaningful evidence of malicious behavior and enable security analysts to understand the operations responsible for a malware detection decision. Accordingly, developing techniques capable of discovering precise malicious paths and generating understandable explanations of their associated behaviors is an important direction for advancing Android malware detection and analysis.
+
+
+
+
+\subsection*{Android Architecture and Execution Environment}
+\label{subsec:android_architecture}
+
+Android employs a layered software architecture that provides an execution environment for applications while facilitating interactions with underlying hardware and operating system services. Its architecture consists of several interconnected layers, including the Linux kernel, Hardware Abstraction Layer (HAL), native libraries, Android Runtime (ART), application framework, and application layer. These components collectively provide application execution, memory management, inter-process communication, hardware access, and system-level functionality. Understanding these architectural components is essential for analyzing Android applications because application behavior may involve interactions across multiple software layers and execution environments.
+
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figs/Figure_1.jpeg}
+    \caption{Layered architecture of the Android operating system, illustrating its application, framework, runtime, native, hardware abstraction, and kernel layers.}
+    \label{fig:android_architecture}
+\end{figure*}
+
+\subsubsection*{Application Layer}
+
+The application layer contains system applications and third-party applications developed primarily using Java and Kotlin. Applications interact with device functionality through Android framework APIs, including interfaces for accessing messages, contacts, location information, storage, networking, camera operations, and other sensitive resources. Each Android application generally executes within an isolated process and application sandbox, which provides process-level separation and restricts unauthorized access to other applications' resources. Nevertheless, applications can access permitted system functionality and communicate with external services through the interfaces provided by the operating system. From a security analysis perspective, framework API invocations can represent potential sources of sensitive information or destinations for security-relevant operations.
+
+\subsubsection*{Android Application Framework}
+
+The Android application framework provides high-level APIs and system services through which applications interact with operating system functionality. Components such as Activity Manager, Package Manager, Content Providers, Location Manager, Telephony Manager, and Connectivity Manager expose functionality to application developers. These interfaces abstract underlying system implementations and allow applications to perform operations without directly interacting with hardware or kernel-level interfaces. Consequently, sensitive operations initiated through framework APIs may involve multiple intermediate components before reaching their underlying implementations. Analyzing these interactions is important for identifying how application-level operations are translated into lower-level system activities.
+
+\subsubsection*{Android Runtime}
+
+The Android Runtime (ART) provides the execution environment for Android applications. Application code written in Java or Kotlin is compiled into DEX bytecode and executed by ART using its runtime execution mechanisms, including ahead-of-time (AOT) and just-in-time (JIT) compilation. ART also provides essential runtime services such as memory management, garbage collection, class loading, and thread management. In addition to executing managed application code, ART provides mechanisms for interacting with native implementations through the Java Native Interface (JNI). This capability allows applications to invoke native functions implemented in C or C++, introducing execution transitions between managed and native environments.
+
+\subsubsection*{Native Libraries and Android NDK}
+
+Android provides a collection of native system libraries implemented primarily in C and C++ to support application and operating system functionality. These libraries include components for graphics, media processing, database operations, cryptographic functionality, networking, and other system services. Developers can also implement application-specific native functionality using the Android Native Development Kit (NDK), which enables the compilation and integration of native shared libraries into Android applications. Such libraries are commonly distributed as ELF shared objects with the \texttt{.so} extension and are loaded into application processes when required.
+
+Native code introduces an additional execution environment that may contain security-sensitive operations and data-processing functionality. For example, native libraries can perform file operations, network communication, memory manipulation, and interactions with operating system interfaces. Therefore, analyzing only Java or Kotlin application code may leave relevant portions of application behavior unexplored, particularly when sensitive information is transferred to native implementations.
+
+\subsubsection*{Java Native Interface}
+
+The Java Native Interface (JNI) provides a communication mechanism between managed Java execution and native C/C++ implementations. Through JNI, Java or Kotlin components can invoke native functions, while native implementations can interact with managed objects, access Java methods, and invoke callbacks. These interactions enable bidirectional communication between managed and native execution environments.
+
+From a program analysis perspective, JNI introduces cross-language execution boundaries that complicate conventional call-graph construction and data-flow tracking. A sensitive value obtained through a Java framework API may be passed into a native function, processed through multiple native functions, and subsequently transmitted through a native networking interface. Conversely, native code may invoke Java methods that access additional framework functionality. Consequently, reconstructing complete source-to-sink paths requires analyzing both managed and native execution flows, including the transitions connecting them.
+
+\subsubsection*{Hardware Abstraction Layer and Linux Kernel}
+
+Below the application and native library layers, Android provides the Hardware Abstraction Layer (HAL), which defines standardized interfaces for communication between higher-level Android services and hardware-specific implementations. HAL modules facilitate access to hardware components such as cameras, sensors, audio devices, and other peripherals. These interfaces allow Android framework components and native services to interact with hardware without requiring application developers to manage device-specific implementations directly.
+
+The Linux kernel forms the foundation of the Android operating system and provides essential functionality, including process scheduling, memory management, device drivers, networking, and security enforcement. Native libraries and system components can interact with kernel functionality through system calls and associated operating system interfaces. The Android-specific Bionic C library provides the standard C library implementation used by native Android applications and system components, offering interfaces that ultimately facilitate interactions with lower-level operating system functionality.
+
+These architectural layers are relevant to malware analysis because malicious operations may involve interactions that extend beyond application-level APIs. For example, an application may access a sensitive resource through a framework API, transfer the resulting information across a JNI boundary, process it within native code, and subsequently perform an operation through native system or networking interfaces. Therefore, understanding the relationships between application APIs, runtime transitions, native libraries, HAL interfaces, and kernel-level operations provides the architectural foundation for comprehensive cross-language malicious path analysis.
+
+
+
+\subsection*{Limitations of Existing Android Malware Detection Approaches}
+\label{subsec:limitations_of_existing_malware_detection}
+
+Despite considerable progress in Android malware detection, several challenges remain in understanding malicious behaviors across applications containing both managed and native code. Existing research has extensively investigated permission-based analysis, API usage patterns, behavioral monitoring, and graph-based representations to improve malware identification. However, application-level classification does not necessarily reveal the specific program operations responsible for malicious behavior. Consequently, detecting a malicious application and understanding the underlying execution behavior remain distinct but closely related research objectives.
+
+An important limitation of existing analysis approaches is their predominant emphasis on Java and Kotlin application components. Although native libraries are widely integrated into Android applications, their internal execution behavior and interactions with managed components are not always represented adequately in conventional analysis pipelines. This creates a visibility gap when sensitive operations are distributed across Java/Kotlin methods and native C/C++ functions. In particular, analyzing managed and native components independently may fail to provide a complete understanding of application behavior across their execution boundaries.
+
+Furthermore, identifying suspicious APIs, permissions, or connections between program components is not equivalent to establishing malicious behavior. Individual operations may serve legitimate application functionality, while their security implications depend on the broader execution context and the relationships among operations. This makes it important to move beyond isolated indicators toward a more precise understanding of the program behavior associated with a malware detection decision.
+
+Another related challenge concerns the interpretability of malware detection results. Conventional classification approaches generally provide an application-level prediction, potentially accompanied by feature importance scores or other statistical explanations. However, such information may not adequately communicate the sequence of operations associated with a particular malicious behavior. Security analysts need explanations that connect the detected threat to meaningful application operations and the relationships among them, particularly when those operations span managed and native components.
+
+These limitations motivate an integrated approach to Android malware analysis that considers both managed and native execution environments while emphasizing the identification of specific malicious behaviors. Such an approach should provide application-level detection together with evidence about the execution paths associated with the detected behavior and explanations that can be understood by security analysts. Addressing these challenges is particularly important for Android applications in which malicious functionality may be distributed across Java/Kotlin components and native libraries.
+
+
+```latex
+\section{Related Work}
+\label{sec:related_work}
+
+\subsection{Android Malware Detection Approaches}
+\label{subsec:android_malware_detection}
+
+Android malware detection has evolved from traditional signature-based and heuristic techniques toward static, dynamic, hybrid, and learning-based approaches. Existing studies investigate different application representations, including permissions, API invocations, manifest attributes, bytecode instructions, system calls, network traffic, and application execution graphs. Recent surveys provide comprehensive taxonomies of these approaches and discuss their effectiveness, limitations, and emerging research directions \citep{kouliaridis2021survey,muzaffar2022android,manzil2024taxonomy,maganur2025feature}.
+
+Signature-based detection identifies malicious applications by matching their characteristics against previously identified malware signatures. Although this approach is effective for recognizing known threats, its dependence on predefined signatures limits its ability to identify previously unseen malware and modified variants. Heuristic approaches attempt to address this limitation by examining suspicious application characteristics and predefined behavioral rules. However, these rules may generate false positives when legitimate applications exhibit characteristics commonly associated with malicious activities.
+
+Static feature-based approaches analyze application artifacts without executing the application. Permission-based methods examine requested permissions, while API-based approaches investigate calls to sensitive Android framework methods and third-party libraries. Manifest attributes, intent declarations, embedded strings, and application metadata are also commonly used as detection features. DREBIN is a representative approach that combines manifest and code-related characteristics to detect Android malware and provide explanations based on influential features \citep{arp2014drebin}. Other studies investigate permission selection, API patterns, and combinations of static characteristics to improve detection effectiveness \citep{li2018significantpermission,skovoroda2017static,wang2018droidensemble,ma2024lightweight}.
+
+
+
+Bytecode- and opcode-based approaches examine executable instructions extracted from DEX files. These techniques use opcode frequencies, instruction sequences, n-grams, and other bytecode representations to capture characteristics of application implementations. Image-based detection extends this direction by transforming executable artifacts into grayscale or multichannel images that can be processed using convolutional neural networks. DexRay investigates DEX-based visual representations for Android malware detection \citep{daoudi2021dexray}. Other studies explore temporal convolutional networks, mixed bytecode images, and attention-based architectures to improve feature representation \citep{zhang2021tcn,tang2024mixed,makkawy2025malvis}. Although these approaches can learn discriminative patterns from executable artifacts, their predictions do not necessarily reveal the semantic operations or information flows responsible for malicious behavior.
+
+Dynamic analysis investigates application behavior during execution. Applications are executed in controlled environments to collect runtime characteristics, including API invocation traces, system calls, file operations, process activities, resource consumption, and network communication. DroidScribe investigates runtime behavior-based Android malware classification, while Monet examines user-oriented behavior for detecting malware variants \citep{dash2016droidscribe,sun2017monet}. Other approaches investigate dynamic execution patterns, network traffic, and behavioral characteristics to identify malicious activities that may not be apparent through static inspection \citep{yan2018dynamic,arora2017network,razgallah2021systemcalls}.
+
+Hybrid approaches combine static and dynamic features to exploit the complementary characteristics of both analysis modalities. For example, static API information may be combined with runtime behavior, network traffic, or system-call observations. Hybroid investigates the integration of program code and network traffic for Android malware detection and categorization \citep{norouzian2021hybroid}. Other research explores multimodal feature integration and end-to-end learning architectures to improve detection performance \citep{zhu2019transparent,wu2020mviidroid,singh2022shield,zhu2023endtoend,ma2024lightweight}. Nevertheless, feature fusion alone does not necessarily provide an explanation of the specific program operations responsible for a malware prediction.
+
+Graph-based approaches represent applications through relationships among methods, APIs, functions, or application components. Function call graphs and API graphs preserve structural information that may be lost in conventional feature vectors. Gascon et al. investigated embedded call graphs for structural Android malware detection \citep{gascon2013structural}. Subsequent research has explored sensitive function call graphs, graph convolutional networks, heterogeneous graphs, and attention mechanisms to learn relationships among application operations \citep{shi2023sfcgdroid,huang2023whgdroid,liu2024segdroid,lu2024sndgcn}. More recent work includes explainable graph-based detection, such as ANAKIN, which employs graph learning and GNNExplainer to interpret influential API relationships \citep{andresini2026anakin}. These approaches improve structural representation and interpretability, although graph-level importance does not necessarily establish continuous sensitive data propagation along an executable path.
+
+Recent research also emphasizes robustness, temporal generalization, and the reliability of malware detection models. Studies have investigated adversarial transformations, code obfuscation, feature manipulation, and changes in malware characteristics over time \citep{rastogi2014transformation,abaid2017adversarial,suareztangil2022obfuscation}. Newer datasets and evaluation studies further highlight the importance of representative samples and realistic validation \citep{braganca2023mh100k,aljohani2024maloidds}. Despite these advances, most detection approaches primarily focus on application-level classification or the identification of influential features and graph structures. The precise execution paths responsible for malicious information flows remain a distinct research problem.
+
+\subsection{Static Analysis and Source-to-Sink Analysis}
+\label{subsec:static_source_sink}
+
+Static program analysis examines application code and structure without executing the program. Android security research employs several complementary techniques, including bytecode analysis, control-flow reconstruction, call graph construction, points-to analysis, program slicing, symbolic execution, and information-flow analysis. These techniques provide different levels of information about program structure, method interactions, and potential execution behavior. Frameworks such as Soot provide intermediate representations and analysis facilities that support the examination of Java and Android applications \citep{valleeRai2010soot}.
+
+Control-flow graphs represent possible execution transitions among basic blocks within a method, whereas call graphs represent potential method invocation relationships. These representations support interprocedural analysis by connecting program operations across method boundaries. Graph-based malware detection approaches have used these structures to identify suspicious relationships among APIs and methods \citep{gascon2013structural,shi2023sfcgdroid,liu2024segdroid}. However, a call graph primarily captures possible invocation relationships and does not independently establish that a sensitive value propagates between connected operations.
+
+Data-flow analysis addresses this limitation by examining how values are defined, assigned, transformed, and used throughout a program. Points-to analysis estimates the objects or memory locations that references may identify, while program slicing isolates statements that may influence a particular variable or operation. Taint analysis extends these techniques by associating sensitive values with their origins and tracking their propagation through program operations. TaintDroid introduced dynamic information-flow tracking for privacy monitoring on smartphones, demonstrating the importance of following sensitive information during application execution \citep{enck2014taintdroid}.
+
+Source-to-sink analysis is a prominent application of information-flow analysis. A source represents an operation through which sensitive information becomes accessible to an application, whereas a sink represents an operation through which that information may be stored, transmitted, or exposed. Android sources may include APIs for accessing SMS messages, contacts, location information, device identifiers, and other sensitive resources. Potential sinks include network communication methods, file-writing operations, logging interfaces, and other security-sensitive destinations. Taint analysis investigates whether information originating from a source can propagate through assignments, method arguments, return values, object fields, and intermediate transformations before reaching a sink.
+
+FlowDroid is a widely used static taint analysis framework for Android applications. It incorporates context-, flow-, field-, and object-sensitive analysis together with lifecycle-aware modeling to identify potential information leaks \citep{arzt2014flowdroid}. SuSi addresses source and sink identification by categorizing Android methods according to their information-flow roles \citep{arzt2013susi}. Amandroid provides inter-component data-flow analysis and security vetting through points-to information and data dependencies across application components \citep{wei2018amandroid}. These frameworks demonstrate how information-flow analysis can move beyond isolated API identification toward examining relationships among application operations.
+
+Android inter-component communication introduces additional complexity because activities, services, broadcast receivers, and content providers can exchange information through different communication mechanisms. Epicc investigates inter-component communication relationships, while IccTA extends taint analysis across Android application components \citep{epicc2013,iccta2015}. Reflection and dynamic code loading create further challenges because some method invocations and executable components may not be directly identifiable through conventional static analysis. DroidRA investigates reflection analysis for Android applications and demonstrates the importance of resolving reflective method invocations when reconstructing program relationships \citep{droidra2016}.
+
+Despite these advances, several limitations remain. First, a structural connection between a source and sink does not necessarily establish data-flow continuity. Second, a statically identified flow may represent a possible but infeasible execution sequence. Third, a valid information flow does not automatically imply malicious intent because legitimate applications may collect and transmit sensitive information as part of their intended functionality. Therefore, interpreting a potential information flow requires consideration of its data dependencies, execution conditions, intermediate operations, destination, and application context.
+
+Another limitation is the predominant focus of established Android analysis frameworks on managed bytecode. Although these frameworks provide mature mechanisms for examining DEX instructions and Android framework interactions, they may not fully represent data flows that continue inside native libraries. Consequently, static information-flow analysis must be extended to account for native functions and cross-language execution relationships when analyzing applications containing both managed and native code.
+
+\subsection{Android Native Code and Cross-Language Analysis}
+\label{subsec:native_cross_language}
+
+Android applications can incorporate native functionality through shared libraries implemented in C and C++. These libraries are commonly distributed as ELF binaries within ABI-specific directories of APK packages. Native code supports performance-intensive operations, cryptographic functionality, multimedia processing, networking, and other application services. Managed Java and Kotlin components interact with native implementations through the Java Native Interface (JNI), introducing execution relationships across different programming languages and runtime environments.
+
+Native binary analysis investigates the structure and behavior of compiled native libraries. Common techniques include ELF parsing, symbol examination, disassembly, function identification, control-flow reconstruction, and native call graph analysis. Tools such as Ghidra, IDA Pro, Binary Ninja, and radare2 provide facilities for examining native binaries and recovering program structures. Native analysis may also involve examining imported and exported symbols, library dependencies, string references, and interactions with system libraries. However, stripped symbols, obfuscation, indirect calls, and architecture-specific instructions can complicate the recovery of meaningful function relationships.
+
+Native data-flow analysis introduces additional challenges because compiled instructions manipulate architecture-specific registers, stack locations, and memory regions. Recovering dependencies may require instruction semantics, calling convention information, pointer analysis, and memory-access modeling. Native functions may also invoke external libraries or operating-system interfaces, creating dependencies that are not completely represented within the application binary. These characteristics make it difficult to reconstruct complete information flows using managed-code analysis alone.
+
+Research on native information-flow tracking has investigated how sensitive data propagates through native execution. NDroid addresses information-flow analysis across Android execution contexts, while \muDep investigates precise taint analysis for Android native code through dependency generation \citep{xue2019ndroid,sun2023udep}. These studies demonstrate the importance of examining native implementations rather than treating native libraries as opaque external components.
+
+Cross-language analysis further requires reconstructing relationships between managed and native program representations. Four interaction categories are particularly relevant: Java-to-Java, Java-to-native, native-to-native, and native-to-Java. Java-to-Java relationships occur within managed application code, whereas native-to-native relationships represent interactions among native functions. Java-to-native transitions occur when managed components invoke native methods through JNI. Native-to-Java transitions occur when native implementations interact with managed objects or invoke methods in the runtime.
+
+JuCify investigates the unification of Android DEX bytecode and native code representations to facilitate more complete static analysis \citep{samhi2022jucify}. This work is particularly relevant because independent analysis of managed and native components can fragment the reconstructed execution structure. JNI-aware analysis must identify the relationship between managed declarations and native implementations while preserving relevant method and function dependencies across language boundaries.
+
+Third-party and system-provided libraries introduce additional complexity. An application may invoke functionality implemented in external shared libraries, including networking, cryptographic, multimedia, and platform-support components. Some libraries expose symbols, while others may be stripped or obfuscated. Native functions can also interact with Android system libraries and operating-system interfaces. These interactions must be interpreted carefully because an application-level operation, a library function, and a kernel-level system call represent different abstraction levels.
+
+Although existing research has investigated native binary analysis, native taint tracking, JNI interactions, and unified program representations, these capabilities do not necessarily provide precise application-level malware detection with localization of the execution paths responsible for malicious behavior. In particular, reconstructing a cross-language call relationship does not automatically establish continuous sensitive data propagation or malicious intent. This distinction motivates further investigation into approaches that integrate managed and native analysis with path-oriented behavioral evaluation.
+
+\subsection{Explainable Android Malware Detection}
+\label{subsec:explainable_malware_detection}
+
+The increasing adoption of machine learning and deep learning in Android malware detection has created a need for explanations that clarify the evidence underlying automated classification decisions. Conventional classifiers may produce a benign or malware prediction without identifying the application characteristics or program behaviors responsible for the result. Explainable artificial intelligence (XAI) techniques address this limitation by providing information about the contribution of input features, model decisions, or learned representations.
+
+Feature attribution techniques estimate the contribution of individual input characteristics to a model prediction. DREBIN provides an early example of interpretable Android malware detection by identifying influential combinations of permissions and code-related features \citep{arp2014drebin}. SHAP employs Shapley values from cooperative game theory to estimate feature contributions, while LIME approximates a model locally using an interpretable surrogate model \citep{lundberg2017shap,ribeiro2016lime}. These techniques have been investigated for identifying influential permissions, API calls, manifest attributes, and other application characteristics \citep{kulkarni2025xai,sahu2024explainable,najibi2025robust}.
+
+However, feature attribution must be interpreted carefully. A feature with a high attribution value indicates that it contributed to a particular model prediction; it does not establish that the feature is intrinsically malicious. For example, an SMS-related API may be important to a classifier because of its association with malware in the training data, although the same operation may be legitimate in a messaging application. Moreover, feature-level explanations generally do not describe the order of operations, intermediate data transformations, or execution relationships connecting a sensitive source to a destination.
+
+Graph-based explainability investigates the structural components of graph representations that influence model predictions. Such methods may identify important nodes, edges, or subgraphs associated with a classification decision. GNNExplainer, for example, identifies relevant graph substructures and feature information contributing to graph neural network predictions \citep{ying2019gnnexplainer}. In Android malware analysis, graph-based explanations can highlight influential API nodes and relationships among application methods. However, an influential subgraph does not necessarily establish a complete, feasible sensitive data-flow path.
+
+Visual explanation techniques are relevant to image-based malware detection. Grad-CAM and Grad-CAM++ generate visual explanations by highlighting image regions that contribute to neural network predictions \citep{selvaraju2017gradcam,omeiza2019gradcampp}. These methods can help identify influential regions in bytecode images, but the highlighted regions may not directly correspond to identifiable methods, API operations, or semantically meaningful execution paths.
+
+Recent work has extended explainability toward code-level localization. XAIDroid investigates graph attention mechanisms for malicious-code localization at class and method levels, using API call graphs to identify influential code regions \citep{ipek2026xaidroid}. ANAKIN combines graph neural networks with GNNExplainer to identify API classes and control-flow edges influencing malware predictions \citep{andresini2026anakin}. These approaches are particularly relevant because they move beyond application-level feature importance toward localization of code associated with malicious behavior. Nevertheless, code localization and precise source-to-sink data-flow path identification represent different analytical objectives.
+
+Natural-language explanation approaches aim to translate model outputs and supporting evidence into descriptions understandable to security analysts. Such approaches may employ templates, rule-based generation, sequence-to-sequence architectures, or pretrained language models. T5 provides a text-to-text transfer learning framework, while FLAN-T5 extends this family through instruction tuning across multiple tasks \citep{raffel2020t5,chung2022flan}. In malware analysis, a language model can potentially describe the operations and relationships represented in an identified execution path. However, generated explanations should remain grounded in structured analysis evidence to avoid unsupported claims about application behavior.
+
+Recent Android-specific XAI research has also investigated the robustness and reliability of explanations. A 2025 review systematically examines XAI techniques used in Android malware detection, their objectives, and their limitations \citep{xaireview2025}. Other work evaluates SHAP and LIME explanations for Android malware classifiers and investigates the stability of influential features under different evaluation conditions \citep{najibi2025robust}. These studies demonstrate the growing importance of explanation quality in addition to conventional detection metrics.
+
+Overall, existing explainability approaches improve the interpretation of feature-based, graph-based, and image-based malware detection systems. However, explaining influential application features is different from identifying the specific execution path responsible for a malicious behavior. Similarly, code-level localization does not necessarily demonstrate continuous sensitive data propagation between a source and a sink. This distinction motivates path-grounded explanations that connect sensitive operations, intermediate processing, cross-language transitions, and security-sensitive destinations.
+
+\subsection{Comparative Analysis and Research Gap}
+\label{subsec:comparative_analysis}
+
+The reviewed literature demonstrates substantial progress in Android malware detection, static information-flow analysis, native-code examination, and explainable artificial intelligence. However, these research directions often address different analytical objectives. Conventional malware detectors primarily focus on application-level classification, static analysis frameworks investigate potential program relationships and information flows, native analysis tools examine compiled C/C++ implementations, and XAI techniques interpret model predictions through feature or graph importance.
+
+Table~\ref{tab:related_work_comparison} summarizes representative approaches and their relevance to the research problem considered in this paper.
+
+\begin{table*}[!t]
+\centering
+\caption{Comparison of representative Android malware analysis and explainability approaches.}
+\label{tab:related_work_comparison}
+\small
+\begin{tabular}{p{2.5cm}p{2.6cm}p{2.5cm}p{2.7cm}p{3.0cm}}
+\hline
+\textbf{Approach} & \textbf{Primary objective} &
+\textbf{Managed-code analysis} &
+\textbf{Native/cross-language analysis} &
+\textbf{Explanation or output} \\
+\hline
+DREBIN & Android malware detection & Static features & Not a native path analysis framework & Influential application features \\
+FlowDroid & Static taint analysis & Yes & Limited native coverage & Source-to-sink flow results \\
+Amandroid & Inter-component data-flow analysis & Yes & Not its primary focus & Data-flow and component relationships \\
+IccTA & Inter-component taint analysis & Yes & Not its primary focus & ICC-related information flows \\
+DroidRA & Reflection analysis & Yes & Not its primary focus & Resolved reflective calls \\
+MaMaDroid & Behavioral malware detection & API abstraction & Not a native path analysis framework & Behavioral models \\
+NDroid & Cross-context information-flow analysis & Yes & Native-related analysis & Information-flow tracking \\
+\mu Dep & Native taint analysis & Not its primary focus & Native code & Native data dependencies \\
+JuCify & Unified managed/native analysis & Yes & Yes & Unified program representation \\
+SeGDroid & Sensitive function call graph detection & Yes & Not established as complete native path analysis & Important graph nodes and relationships \\
+ANAKIN & Explainable graph-based detection & Yes & Not established as complete native path analysis & API and graph explanations \\
+XAIDroid & Malicious-code localization & Yes & Not established as complete native path analysis & Class- and method-level localization \\
+\hline
+\end{tabular}
+\end{table*}
+
+Several research gaps can be identified from this comparison.
+
+First, application-level malware classification does not necessarily identify the particular execution paths responsible for malicious behavior. Feature-based and deep learning approaches can detect suspicious applications, but their predictions may not establish how sensitive information is processed or transmitted.
+
+Second, established Android taint analysis frameworks provide important mechanisms for identifying potential information flows, but managed-code analysis alone may not capture complete paths that continue inside native libraries. Native analysis and JNI-aware approaches address parts of this problem, although reconstructing complete relationships across different execution environments remains challenging.
+
+Third, structural connectivity and information-flow evidence should not be treated as equivalent. A call graph may indicate a possible invocation relationship, while a taint path may indicate potential data propagation. Neither observation independently establishes malicious intent. More precise analysis must distinguish feasible data flows from structural possibilities and evaluate their security significance in context.
+
+Fourth, existing explainability approaches commonly focus on feature attribution, influential graph structures, or code localization. Although these methods improve model transparency, they do not necessarily provide a complete explanation of the sensitive data-flow path associated with a malware prediction.
+
+Finally, natural-language generation introduces an additional requirement: explanations must be grounded in evidence obtained from program analysis and detection models. A language model should communicate identified operations and relationships rather than independently determine whether an application or path is malicious.
+
+These gaps motivate an integrated research direction that combines managed and native application analysis, cross-language execution relationships, path-level maliciousness detection, and evidence-grounded natural-language explanations. The proposed work investigates this direction by connecting application-level malware classification with the identification of specific malicious execution paths spanning Java/Kotlin and native C/C++ components.
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+\section{Proposed Methodology}
+\label{sec:methodology}
+
+\subsection{Framework Overview}
+\label{subsec:framework_overview}
+
+The proposed framework is an evidence-oriented static analysis and learning pipeline for Android applications that contain managed code, JNI bridges, and native ELF libraries. Its objective is to produce two related outputs: (i) an application-level malware probability and (ii) a ranked set of candidate source-to-sink paths that provides an auditable basis for that prediction. The design follows the source--sink perspective used by Android information-flow analyses such as FlowDroid, but extends the representation across the managed/native boundary \citep{arzt2014flowdroid,samhi2022jucify}. A candidate path is treated as statically reconstructed evidence rather than as proof that the path executes at runtime; this distinction is important because static analysis can over-approximate feasible behavior \citep{arzt2014flowdroid,taintbench2021}.
+
+The pipeline has five stages: application decomposition, component-level extraction, unified graph construction, bounded candidate-path discovery, and joint graph/path classification. A final reporting stage preserves the source, sink, intermediate nodes, edge types, data-flow indicators, JNI transitions, boundary evidence, and model scores. The separation between evidence generation and prediction allows the detector to be inspected independently of the learned decision and prevents a natural-language explanation component from inventing program facts.
+
+The input to the pipeline is one APK file. The principal intermediate artifacts are the extracted manifest and permissions, DEX-level records, native ELF records, the unified graph, and the bounded candidate-path collection. The output is an application-level malware probability, a score for each retained candidate path, and an evidence report containing the facts used by the model. An optional explanation stage consumes only this structured evidence and is therefore separated from the static analysis and prediction stages.
+
+\subsection{Threat Model and Scope}
+\label{subsec:threat_model}
+
+The threat model considers an Android application that may combine Java/Kotlin code with JNI-connected native libraries. The framework is designed to expose paths associated with sensitive-data collection, storage, transmission, code execution, privilege-related operations, and other security-relevant source--sink relationships. The adversary may hide behavior in native functions, distribute a flow across Java and native components, use ambiguous symbols, or invoke security-sensitive operations through indirect relationships. The method is static and therefore does not claim to observe runtime execution, successful network transmission, dynamically downloaded code, or behavior that is absent from the analyzed APK. Dynamic loading, reflection, stripped symbols, packing, and unresolved indirect calls are retained as uncertainty sources rather than silently treated as resolved behavior.
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 7mm,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=28mm, fill=blue!7, font=\small},
+  evidence/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=31mm, fill=green!8, font=\small},
+  decision/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=31mm, fill=orange!12, font=\small},
+  arrow/.style={-{Latex[length=2mm]}, thick},
+  dashedarrow/.style={-{Latex[length=2mm]}, thick, dashed}
+]
+\node[box] (apk) {APK input\\SHA-256 identity};
+\node[box, right=of apk] (decomp) {Decomposition\\manifest, DEX, ELF};
+\node[box, right=of decomp] (extract) {Component analysis\\Java/Kotlin + native + JNI};
+\node[evidence, right=of extract] (graph) {Unified heterogeneous graph\\typed nodes and edges};
+\node[evidence, below=of graph] (paths) {Bounded path discovery\\source--sink routes};
+\node[decision, left=of paths] (model) {Graph/path classifier\\application + path scores};
+\node[decision, left=of model] (report) {Evidence report\\verdict, paths, probabilities};
+\node[box, below=of report] (explain) {Grounded explanation\\optional FLAN-T5};
+\draw[arrow] (apk) -- (decomp);
+\draw[arrow] (decomp) -- (extract);
+\draw[arrow] (extract) -- (graph);
+\draw[arrow] (graph) -- (paths);
+\draw[arrow] (paths) -- (model);
+\draw[arrow] (model) -- (report);
+\draw[arrow] (report) -- (explain);
+\draw[dashedarrow] (decomp.south) |- node[pos=.25, left, font=\scriptsize]{permissions/context} (report.north);
+\draw[dashedarrow] (paths.west) |- node[pos=.25, below, font=\scriptsize]{path evidence} (report.south east);
+\end{tikzpicture}
+\caption{Overview of the NativeSpecter methodology. Static extraction creates a unified managed/native graph, bounded traversal produces candidate source--sink paths, and the joint model combines graph-level and path-level evidence.}
+\label{fig:methodology_overview}
+\end{figure*}
+
+\subsection{Android Application Decomposition and Code Extraction}
+\label{subsec:application_decomposition}
+
+Given an APK, the analyzer first computes or records its SHA-256 identity and extracts the archive into an isolated analysis directory. The Android manifest is parsed to collect the package identifier, declared permissions, application components, exported-component information, and related metadata. DEX files are inspected for classes, methods, invocations, framework API references, and JNI declarations. Permissions are retained as contextual evidence and are written to the analysis report; they are not used as a stand-alone malware label because a permission indicates capability rather than intent. This design is consistent with the broader observation that combinations of manifest and code characteristics are more informative than isolated permissions \citep{arp2014drebin}.
+
+Native shared objects are enumerated from the APK's library directories and analyzed as ELF artifacts. The default implementation uses a lightweight Radare2-based backend \citep{radare2} to recover available functions, symbols, strings, imports, exports, and native call relationships; Ghidra is not required for the pipeline. When a binary does not expose enough information for exact recovery, the resulting records retain their resolution and confidence metadata so that downstream reports can distinguish recovered relationships from weaker evidence. The native stage is therefore designed for scalable dataset processing rather than assuming that every binary is fully decompiled.
+
+All extracted artifacts are associated with the APK hash and an isolated per-sample directory. This identity is also used by the training pipeline to validate cached analyses. A cached report is reused only when its source path, file size, modification time, and SHA-256 fingerprint remain unchanged; otherwise, the sample is analyzed again. This prevents a stale graph or path collection from being silently reused after an APK or analysis configuration changes.
+
+Native recovery is conservative when binaries are stripped, obfuscated, architecture-specific, packed, or dependent on indirect calls and dynamic loading. Available symbols and recovered functions are preserved, while missing or ambiguous relationships receive their corresponding resolution and ambiguity metadata. The analyzer does not convert incomplete native recovery into a confirmed call edge. Consequently, a missing native edge can produce a false negative, whereas an unresolved but retained possible edge can contribute uncertainty to a candidate path.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm,
+  box/.style={draw, rounded corners, align=center, minimum height=8mm,
+              text width=42mm, fill=blue!7, font=\scriptsize},
+  out/.style={draw, rounded corners, align=center, minimum height=8mm,
+              text width=42mm, fill=green!9, font=\scriptsize},
+  arrow/.style={-{Latex[length=1.7mm]}, thick}
+]
+\node[box] (input) {APK archive\\hash and isolated extraction};
+\node[box, below=of input] (manifest) {Manifest parser\\package, permissions, components};
+\node[box, below=of manifest] (dex) {DEX inspection\\classes, calls, APIs, JNI declarations};
+\node[box, below=of dex] (elf) {ELF/Radare2 inspection\\symbols, imports, functions, edges};
+\node[out, below=of elf] (records) {Normalized analysis records\\confidence and resolution metadata};
+\draw[arrow] (input) -- (manifest);
+\draw[arrow] (manifest) -- (dex);
+\draw[arrow] (dex) -- (elf);
+\draw[arrow] (elf) -- (records);
+\end{tikzpicture}
+\caption{APK decomposition and code-extraction stage. Managed, manifest, and native artifacts are converted into normalized records before graph construction.}
+\label{fig:apk_decomposition}
+\end{figure}
+
+\subsection{Java and Native Component Analysis}
+\label{subsec:java_native_analysis}
+
+The analyzer normalizes managed and native artifacts into a common node and edge vocabulary. Nodes represent Java methods or framework APIs, native functions or symbols, external APIs, and source/sink findings. Each node may carry its language, API type, library, source/sink role, and externality. Edges represent recovered calls, JNI transitions, native relationships, or other typed relationships, together with direction and resolution information. JNI registrations and naming conventions are used to connect compatible managed declarations and native implementations where the evidence permits.
+
+JNI links are resolved using available native registrations, JNI naming conventions, method signatures, and compatible managed declarations. Explicit registrations receive stronger resolution than name-only matches. Native callbacks into Java are represented as reverse-language transitions when the target declaration can be identified. If a bridge cannot be resolved uniquely, the relationship is retained only as an ambiguous candidate with its ambiguity count and resolution level; it is not presented as an exact call relationship.
+
+The resulting representation is a directed heterogeneous graph
+\[
+ G=(V,E), \qquad V=V_J\cup V_N\cup V_X,
+\]
+where $V_J$ denotes managed nodes, $V_N$ native nodes, and $V_X$ external or framework nodes. The unified graph permits arbitrary language sequences. Thus, a route may have the form Java$\rightarrow$Native$\rightarrow$Native$\rightarrow$Java, as well as Java$\rightarrow$Java, Native$\rightarrow$Native, or Native$\rightarrow$Java. This is the central difference between analyzing the two code domains independently and preserving their cross-language relationships in one graph. The design is motivated by prior work on unifying Android DEX and native representations for static analysis \citep{samhi2022jucify} and by native information-flow research that demonstrates the importance of tracking data through native code \citep{sun2023udep}.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=6mm and 7mm,
+  src/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=25mm, fill=blue!10, font=\scriptsize},
+  mid/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=25mm, fill=red!10, font=\scriptsize},
+  out/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=25mm, fill=green!10, font=\scriptsize},
+  arrow/.style={-{Latex[length=1.7mm]}, thick}
+]
+\node[src] (java) {Managed layer\\methods and APIs};
+\node[mid, right=of java] (jni) {JNI bridge\\registration and calls};
+\node[mid, right=of jni] (native) {Native layer\\functions and symbols};
+\node[out, below=of jni] (unified) {Unified node/edge vocabulary\\language, role, type, resolution};
+\draw[arrow] (java) -- (jni);
+\draw[arrow] (jni) -- (native);
+\draw[arrow] (java) |- (unified);
+\draw[arrow] (native) |- (unified);
+\end{tikzpicture}
+\caption{Managed/native component normalization. JNI relationships connect Java and native records before typed nodes and edges are assembled into one heterogeneous graph.}
+\label{fig:component_normalization}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=7mm and 10mm,
+  jnode/.style={draw, circle, minimum size=9mm, fill=blue!12, font=\scriptsize, align=center},
+  nnode/.style={draw, circle, minimum size=9mm, fill=red!12, font=\scriptsize, align=center},
+  xnode/.style={draw, circle, minimum size=9mm, fill=green!12, font=\scriptsize, align=center},
+  edge/.style={-{Latex[length=1.7mm]}, thick},
+  jni/.style={-{Latex[length=1.7mm]}, thick, dashed, purple}
+]
+\node[jnode] (js) {Java\\source};
+\node[jnode, right=of js] (jm) {Java\\method};
+\node[nnode, right=of jm] (nn1) {native\\JNI};
+\node[nnode, right=of nn1] (nn2) {native\\helper};
+\node[jnode, below=of nn2] (jc) {Java\\callback};
+\node[xnode, right=of jc] (sink) {external\\sink};
+\node[xnode, below=of js] (perm) {manifest\\context};
+\draw[edge] (js) -- (jm);
+\draw[jni] (jm) -- node[above, font=\scriptsize]{JNI} (nn1);
+\draw[edge] (nn1) -- (nn2);
+\draw[jni] (nn2) -- (jc);
+\draw[edge] (jc) -- (sink);
+\draw[edge, dashed] (perm) -- (js);
+\node[below=8mm of nn1, align=center, font=\scriptsize] {one unified graph\\supports J$\rightarrow$N$\rightarrow$N$\rightarrow$J};
+\end{tikzpicture}
+\caption{Example of a cross-language route in the unified graph. Solid edges denote recovered program relationships; dashed purple edges denote JNI transitions. Manifest permissions are contextual evidence and are not themselves a source--sink path.}
+\label{fig:unified_graph}
+\end{figure}
+
+Table~\ref{tab:unified_graph_schema} summarizes the principal graph elements used by the feature encoder.
+
+\begin{table}[!t]
+\centering
+\caption{Unified graph schema.}
+\label{tab:unified_graph_schema}
+\small
+\begin{tabular}{p{0.22\linewidth}p{0.68\linewidth}}
+\hline
+Element & Representation \\
+\hline
+Nodes & Java methods, Android APIs, native functions or symbols, JNI bridge records, and external endpoints \\
+Node features & Language, API type, source/sink role, category, library, externality, in-degree, and out-degree \\
+Edges & Managed calls, native calls, JNI transitions, recovered relationships, and external-boundary relationships \\
+Edge features & Kind, direction, resolution, and confidence-related metadata \\
+Path evidence & Ordered nodes, hop count, language counts, JNI boundaries, flow status, proof level, and boundary evidence \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Source and Sink Identification}
+\label{subsec:source_sink_identification}
+
+Sources and sinks are obtained from the framework's reviewed inventories and matched against recovered Java APIs, native symbols, imports, strings, and operation categories. A source denotes an operation that may introduce sensitive data, such as device, account, message, location, package, or file information. A sink denotes an operation that may store, expose, transmit, execute, or otherwise security-relevantly consume data. The inventories retain aliases, descriptions, categories, expected taint parameters, and confidence values. This explicit inventory is conceptually related to automated Android source/sink categorization in SuSi \citep{arzt2013susi} and to the source-to-sink formulation used by FlowDroid \citep{arzt2014flowdroid}.
+
+For each source and sink finding, the analyzer records the matched symbol, language, category, description, and associated graph node. Where available, lightweight evidence propagation records whether a value can be carried through an argument, return value, JNI boundary, native byte-flow relationship, or an intermediate operation. These indicators are summarized as \texttt{data\_flow\_candidate}, \texttt{byte\_flow\_detected}, \texttt{potential\_exfiltration}, and \texttt{proof\_level}. They express increasing evidence strength, not a claim of dynamic execution or malicious intent.
+
+Matching supports aliases and both managed and native representations of an operation. Unresolved symbols are retained with their available name and lower resolution metadata instead of being discarded. A source or sink finding is therefore independent of whether the corresponding native function was recovered with an exact symbol. Permissions and manifest declarations provide application context, but they do not convert a source or sink into a malicious finding and are not used as a direct substitute for a path.
+
+The methodology distinguishes three evidence levels. A structural path establishes that a directed graph route exists; a data-flow-supported path additionally contains propagation evidence through arguments, returns, JNI transitions, buffers, or intermediate operations; and a malicious-path prediction is the learned output associated with the application and path features. These levels are deliberately not collapsed: graph connectivity is not equivalent to taint propagation, and taint propagation is not by itself proof of malicious intent.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 6mm,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=25mm, fill=blue!8, font=\scriptsize},
+  evidence/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=29mm, fill=orange!12, font=\scriptsize},
+  out/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=29mm, fill=green!9, font=\scriptsize},
+  arrow/.style={-{Latex[length=1.7mm]}, thick}
+]
+\node[box] (inventory) {Reviewed inventories\\aliases and categories};
+\node[box, right=of inventory] (match) {Symbol/API matching\\Java and native artifacts};
+\node[evidence, right=of match] (flow) {Evidence propagation\\arguments, returns, JNI, bytes};
+\node[out, below=of flow] (record) {Source/sink record\\role, description, confidence};
+\draw[arrow] (inventory) -- (match);
+\draw[arrow] (match) -- (flow);
+\draw[arrow] (flow) -- (record);
+\end{tikzpicture}
+\caption{Source and sink identification. Inventory matching is followed by lightweight evidence propagation and explicit recording of confidence and evidence strength.}
+\label{fig:source_sink_identification}
+\end{figure}
+
+\subsection{Cross-Language Candidate Path Construction}
+\label{subsec:candidate_path_construction}
+
+Candidate paths are generated by bounded traversal over the unified graph. For every source--sink pair, the analyzer searches directed routes subject to two independent controls: a path cutoff $h$ limits the maximum number of edges in one route, while a maximum-path parameter $M$ limits the number of routes retained for the analysis. Hence, $h$ controls search depth and $M$ controls output volume; neither should be interpreted as a malware threshold. The implementation also removes repeated route representations and can retain minimal source--sink routes to reduce redundant evidence.
+
+For a route $p=(v_0,\ldots,v_k)$, the report records its node sequence, hop length $k$, source and sink metadata, Java/native node counts, JNI-boundary count, edge ambiguity, route exactness, flow status, proof level, and boundary evidence. The boundary record indicates whether the inferred destination lies outside the application and identifies the relevant channel, but \texttt{data\_leaves\_app} is explicitly treated as a static feasibility indicator rather than runtime proof. A route can therefore be suspicious without being labeled malicious by construction. This conservative interpretation follows the need to distinguish structural connectivity, potential taint propagation, and malicious intent in Android analysis \citep{arzt2014flowdroid,wei2018amandroid,taintbench2021}.
+
+Formally, for each source $s\in S$ and sink $t\in K$, the traversal returns a bounded set
+\[
+ P_{s,t}^{h,M}=\{p:s\leadsto t,\ |p|-1\leq h\},
+ \qquad |P_{s,t}^{h,M}|\leq M,
+\]
+where $h$ is the path cutoff in edges and $M$ is the maximum number of retained paths. The cutoff limits search depth, whereas $M$ limits output volume. These parameters do not determine whether a route is malicious. Routes are cycle-free, canonicalized by their ordered node sequence, deduplicated, and optionally reduced to minimal source--sink routes before evidence annotation. If no bounded route is found, the APK is recorded as a zero-candidate sample and excluded from supervised training.
+
+Candidate routes are ranked using evidence quality rather than malware labels. The ranking prioritizes data-flow support, exact edge recovery, JNI-boundary evidence, external-boundary evidence, shorter routes, and lower edge ambiguity. The resulting order controls which routes are retained when $M$ is reached; it does not replace the learned path score. Each retained route preserves the ranking features so that analysts can reconstruct why it was selected.
+
+The fast training mode stores a compact, indexed graph together with candidate paths and evidence features. Full analysis can additionally preserve the complete unified graph for inspection. If a legacy report contains functions and edges but no unified graph, the feature encoder reconstructs the unified representation; if only candidate paths are available, it creates a compact path graph and records that lower graph quality. Samples with analysis failures, timeouts, or zero candidate paths are excluded from training and their hashes are logged separately for reproducibility.
+
+A failed sample is never converted into a negative training example. Timeouts are written to \texttt{timeouted-hashes.txt}, unexpected analysis failures to \texttt{other-fail-hashes.txt}, and samples with no candidate paths to \texttt{zero-candidate-hashes.txt}. This policy separates unavailable evidence from benign evidence and makes incomplete dataset coverage auditable.
+
+\subsection{Failure Handling and Manual Audit Feedback}
+\label{subsec:failure_manual_audit}
+
+Failure handling is treated as an evidence-quality procedure rather than as a labeling shortcut. The pipeline separates three cases: samples with zero bounded candidate paths, samples that exceed the analysis timeout, and samples that terminate with another analysis error. Each case is recorded by APK hash in a separate audit list, and the corresponding sample is excluded from model training until its analysis status has been reviewed.
+
+Zero-candidate samples are not assumed to be benign. Obfuscation, reflection, stripped native symbols, unresolved JNI registration, dynamic loading, incomplete source/sink aliases, or a path cutoff that is too restrictive can prevent a valid route from being reconstructed. During manual auditing, analysts inspect the manifest, DEX references, native imports and strings, JNI declarations, recovered symbols, and the relevant analysis logs. If the review identifies a missing operation, the source/sink inventory is enriched with the observed API, symbol, alias, category, description, or taint parameter, and the boundary inventory is extended when an unrecognized exfiltration channel is found.
+
+The same procedure is applied to timeout and other-failure samples. Analysts first determine whether the cause is an unusually large graph, excessive path branching, unsupported binary structure, malformed input, unavailable tooling, or an implementation defect. A reviewed remediation may add an alias, improve a native or JNI rule, adjust a bounded-analysis configuration, or repair the failing parser. The APK is then re-analyzed using the updated configuration, while the original hash remains linked to the audit record. Only a successful re-analysis that produces valid evidence can return the sample to the training pool.
+
+The manual-audit process follows a controlled feedback loop:
+\[
+\text{failure}\rightarrow\text{manual audit}\rightarrow
+\text{inventory or configuration update}\rightarrow
+\text{re-analysis}\rightarrow\text{evidence validation}.
+\]
+An inventory or configuration update is not applied directly to training. The updated analysis must first produce a valid report containing the required graph and candidate-path fields, and the revised evidence must be reviewed against the original failure reason. Only after this validation is the sample removed from its failure list and admitted to the training pool. If re-analysis remains unsuccessful, the original failure category and hash are preserved and the sample remains excluded.
+
+\begin{table}[!t]
+\centering
+\caption{Failure categories and manual-audit actions.}
+\label{tab:failure_audit}
+\small
+\begin{tabular}{p{0.25\linewidth}p{0.62\linewidth}}
+\hline
+Condition & Audit action \\
+\hline
+Zero candidate paths & Inspect obfuscation, JNI, aliases, source/sink coverage, boundary rules, and path cutoff \\
+Timeout & Inspect graph size, branching, native complexity, and bounded-search configuration \\
+Other failure & Inspect parser, binary format, missing dependency, malformed APK, and analysis log \\
+Inventory gap & Add reviewed source, sink, exfiltration-boundary alias, description, and confidence metadata \\
+Successful re-analysis & Replace the failed status with the new evidence report and permit training \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 6mm,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=27mm, fill=blue!8, font=\scriptsize},
+  limit/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=27mm, fill=orange!12, font=\scriptsize},
+  out/.style={draw, rounded corners, align=center, minimum height=9mm,
+              text width=31mm, fill=green!9, font=\scriptsize},
+  arrow/.style={-{Latex[length=1.7mm]}, thick}
+]
+\node[box] (pairs) {Source--sink pairs\\directed unified graph};
+\node[limit, right=of pairs] (bounds) {Bounds\\cutoff $h$ and limit $M$};
+\node[box, right=of bounds] (search) {Cycle-free traversal\\route enumeration};
+\node[out, below=of search] (annotate) {Annotated candidates\\flow and boundary evidence};
+\draw[arrow] (pairs) -- (bounds);
+\draw[arrow] (bounds) -- (search);
+\draw[arrow] (search) -- (annotate);
+\end{tikzpicture}
+\caption{Candidate-path construction. The path cutoff controls route depth, whereas the maximum-path parameter controls the number of retained routes.}
+\label{fig:candidate_path_construction}
+\end{figure}
+
+\begin{algorithm}[!t]
+\caption{Bounded cross-language candidate-path construction}
+\label{alg:candidate_paths}
+\begin{algorithmic}[1]
+\Require Unified graph $G=(V,E)$, source set $S$, sink set $K$, cutoff $h$, path limit $M$
+\Ensure Deduplicated candidate-path set $P$
+\State $P\gets\emptyset$
+\ForAll{$s\in S$}
+  \State $Q\gets$ bounded-search queue initialized with $(s,[s])$
+  \While{$Q\neq\emptyset$ \textbf{and} $|P|<M$}
+    \State $(v,r)\gets\Call{Pop}{Q}$
+    \If{$v\in K$ \textbf{and} $|r|>1$}
+      \State $P\gets P\cup\{\Call{Annotate}{r,G}\}$
+    \EndIf
+    \If{$|r|-1<h$}
+      \ForAll{$u\in\Call{Successors}{G,v}$}
+        \If{$u\notin r$}
+          \State \Call{Push}{Q, $(u,r\mathbin{\|}[u])$}
+        \EndIf
+      \EndFor
+    \EndIf
+  \EndWhile
+\EndFor
+\State \Return \Call{DeduplicateAndRank}{P}
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Malicious Path Classification}
+\label{subsec:malicious_path_classification}
+
+The detector uses a joint graph/path classifier implemented in PyTorch. Categorical node, edge, and path attributes are mapped to learned embeddings, while numeric attributes are retained as normalized scalar features. Three typed message-passing layers aggregate incoming and outgoing edge information over the unified graph. An attention-weighted graph pooling operation produces an application representation and a graph-level malware logit.
+
+Each candidate route is then encoded from its graph node states, positional embeddings, route metadata, and numeric evidence. A two-layer Transformer encoder summarizes the ordered node sequence, after which a path head produces a path-level maliciousness logit. Attention pooling over path representations produces a path summary. The final application score fuses the graph representation, path summary, and an indicator specifying whether candidate paths are present. This formulation supports both application-level detection and localization of the individual paths that contribute to the decision.
+
+The implemented configuration uses 24-dimensional embeddings for each categorical field, a hidden representation of 128 dimensions, three typed graph layers, four Transformer attention heads, two Transformer layers, a feed-forward width of twice the hidden size, dropout of 0.1, and a maximum encoded route length of 256 nodes. Routes longer than this representation limit are truncated only for model encoding; the original path remains in the analysis report. Variable-sized graphs are processed one APK at a time, which preserves the complete graph and path structure without padding unrelated applications into one graph.
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 8mm,
+  block/.style={draw, rounded corners, align=center, minimum height=10mm,
+                text width=34mm, fill=blue!7, font=\small},
+  score/.style={draw, rounded corners, align=center, minimum height=10mm,
+                text width=34mm, fill=orange!12, font=\small},
+  out/.style={draw, rounded corners, align=center, minimum height=10mm,
+              text width=34mm, fill=green!9, font=\small},
+  arrow/.style={-{Latex[length=2mm]}, thick}
+]
+\node[block] (nodes) {Typed graph nodes and edges\\language, API type, role, resolution};
+\node[block, right=of nodes] (gnn) {Three typed graph layers\\incoming/outgoing messages};
+\node[score, right=of gnn] (graphscore) {Graph attention pooling\\graph malware logit};
+\node[block, below=of nodes] (routes) {Candidate route sequence\\positions + path metadata};
+\node[block, right=of routes] (transformer) {Two-layer route Transformer\\ordered node representation};
+\node[score, right=of transformer] (pathscore) {Path head + path attention\\path logits and summary};
+\node[out, right=of graphscore, yshift=-9mm] (fusion) {Fusion head\\APK probability + selected paths};
+\draw[arrow] (nodes) -- (gnn);
+\draw[arrow] (gnn) -- (graphscore);
+\draw[arrow] (routes) -- (transformer);
+\draw[arrow] (transformer) -- (pathscore);
+\draw[arrow] (graphscore) -- (fusion);
+\draw[arrow] (pathscore) -- (fusion);
+\end{tikzpicture}
+\caption{Joint graph/path classifier. Graph message passing captures global managed/native structure, while the route encoder preserves ordered path evidence. The fusion head produces the application-level score and the path scorer provides localization.}
+\label{fig:graph_path_classifier}
+\end{figure*}
+
+For a labeled application $a$ and its candidate-path set $P_a$, training minimizes a weighted combination of graph, path, and fused application losses:
+\[
+ \mathcal{L}=\lambda_g\mathcal{L}_g+\lambda_p\mathcal{L}_p+\lambda_f\mathcal{L}_f.
+\]
+Graph labels are inherited from the dataset directory or reviewed sample metadata. Path labels are used only when explicitly present; otherwise, paths remain evidence scored by the model rather than being treated as automatically malicious. Positive-class weighting addresses class imbalance, while validation data is used to select the operating threshold. Checkpoints contain the model, feature vocabularies, optimizer state, epoch, and threshold so that training can resume without silently changing the feature encoding.
+
+For an application $a$ with graph label $y_a$ and optional path labels $y_p$, the objective is
+\[
+ \mathcal{L}(a)=\lambda_g\mathcal{L}_{g}(y_a,\hat y_g)
+ +\lambda_p\mathcal{L}_{p}(y_p,\hat y_p)
+ +\lambda_f\mathcal{L}_{f}(y_a,\hat y_f),
+\]
+where the path term ignores paths without explicit reviewed labels. The graph and fused terms provide application supervision, while the path term is used only when path-level ground truth is available. Positive-class weights are applied to the binary cross-entropy terms. The validation set selects the operating threshold; the test set is not used to modify model parameters or the threshold.
+
+Application labels come from the dataset class or reviewed sample metadata, whereas path-level labels are optional and are not inferred from the application label. Therefore, an APK labeled malware supplies application-level supervision but does not make every candidate path malicious. Samples that fail analysis, exceed the timeout, or contain zero candidate paths are excluded from the loss entirely and are never relabeled as benign. This prevents unavailable evidence from being confused with negative evidence.
+
+\begin{algorithm}[!t]
+\caption{Training and detection with resumable evidence features}
+\label{alg:training_detection}
+\begin{algorithmic}[1]
+\Require APK dataset $D$, optional checkpoint $C$, epochs $T$
+\Ensure Checkpoint, validation/test reports, and path evidence reports
+\State $R\gets\Call{LoadCheckpoint}{C}$ or initialize model and encoder
+\ForAll{$a\in D$}
+  \If{$\Call{CacheFingerprint}{a}$ is current}
+    \State $z_a\gets\Call{LoadAnalysis}{a}$
+  \Else
+    \State $z_a\gets\Call{AnalyzeAPK}{a}$ with timeout and bounded paths
+    \State \Call{SaveAnalysisAndFingerprint}{$z_a$}
+  \EndIf
+  \If{$z_a$ failed, timed out, or has zero candidate paths}
+    \State \Call{RecordHashAndSkip}{a}
+  \Else
+    \State $R_{data}\gets R_{data}\cup\{z_a\}$
+  \EndIf
+\EndFor
+\State \Call{FitFeatureVocabularies}{$R_{data}$}
+\For{$t=1$ to $T$}
+  \ForAll{$z\in R_{data}$}
+    \State $x\gets\Call{EncodeGraphAndPaths}{z}$; $y\gets\Call{Model}{x}$
+    \State $\mathcal{L}\gets\lambda_g\mathcal{L}_g+\lambda_p\mathcal{L}_p+\lambda_f\mathcal{L}_f$
+    \State \Call{OptimizerStep}{$\mathcal{L}$}
+  \EndFor
+  \State \Call{SaveCheckpoint}{model, encoder, optimizer, epoch, threshold}
+\EndFor
+\State \Call{SelectThreshold}{validation set}; \Call{Evaluate}{test set}
+\State \Return \Call{WriteReports}{verdicts, scores, selected paths}
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Natural Language Explanation Generation}
+\label{subsec:explanation_generation}
+
+The reporting layer converts model-selected paths into structured evidence records containing the path nodes, source and sink descriptions, categories, data-flow indicators, boundary channel, and model probability. These records can be rendered directly for analysts or supplied to an instruction-tuned text generator such as FLAN-T5 \citep{raffel2020t5,chung2022flan}. The generator is constrained by a grounding prompt: it may describe only entities present in the structured report and must not claim that a statically inferred route executed, that data definitely left the device, or that an application is malicious solely because it requests a permission. This evidence-grounded design preserves the distinction between model explanation and additional program analysis.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm,
+  box/.style={draw, rounded corners, align=center, minimum height=8mm,
+              text width=40mm, fill=blue!8, font=\scriptsize},
+  guard/.style={draw, rounded corners, align=center, minimum height=8mm,
+                text width=40mm, fill=orange!12, font=\scriptsize},
+  out/.style={draw, rounded corners, align=center, minimum height=8mm,
+              text width=40mm, fill=green!9, font=\scriptsize},
+  arrow/.style={-{Latex[length=1.7mm]}, thick}
+]
+\node[box] (evidence) {Selected path evidence\\nodes, descriptions, scores};
+\node[guard, below=of evidence] (ground) {Grounding constraints\\use only recorded facts};
+\node[box, below=of ground] (generator) {Optional FLAN-T5\\natural-language synthesis};
+\node[out, below=of generator] (text) {Analyst explanation\\static evidence caveat};
+\draw[arrow] (evidence) -- (ground);
+\draw[arrow] (ground) -- (generator);
+\draw[arrow] (generator) -- (text);
+\end{tikzpicture}
+\caption{Evidence-grounded explanation generation. Structured path records constrain the optional language-model output and preserve the distinction between static evidence and runtime proof.}
+\label{fig:explanation_generation}
+\end{figure}
+
+Overall, the methodology produces a layered result: the graph captures possible managed/native relationships, bounded paths provide localized source-to-sink evidence, the classifier estimates application and path risk, and the report exposes the facts supporting those estimates. The resulting claims should therefore be evaluated separately for detection performance, path-localization quality, and explanation faithfulness rather than summarized by a single application-level accuracy value.
+
+Every evidence record retains uncertainty indicators, including confidence, proof level, edge resolution, route exactness, and ambiguity count. The field \texttt{data\_leaves\_app} denotes an inferred application boundary, such as a network, SMS, IPC, file, or native system interface; it does not confirm that data was successfully transmitted or observed at runtime. These uncertainty fields are exposed to the classifier and the report so that a high score can be interpreted together with the quality of the underlying static evidence.
+
+
+
+
+\section{Experimental Setup}
+\label{sec:experimental_setup}
+
+\subsection{Dataset Description}
+\label{subsec:dataset_description}
+
+\subsection{Experimental Environment}
+\label{subsec:experimental_environment}
+
+\subsection{Ground-Truth Preparation and Annotation}
+\label{subsec:ground_truth}
+
+\subsection{Training and Testing Configuration}
+\label{subsec:training_testing}
+
+\subsection{Evaluation Metrics}
+\label{subsec:evaluation_metrics}
+
+\subsection{Baseline Methods}
+\label{subsec:baseline_methods}
+
+
+
+\section{Results and Discussion}
+\label{sec:results_discussion}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+
+
+
+
+
+% To print the credit authorship contribution details
+\printcredits
+
+%% Loading bibliography style file
+%\bibliographystyle{model1-num-names}
+\bibliographystyle{cas-model2-names}
+
+% Loading bibliography database
+\bibliography{cas-refs}
+
+% Biography
+%\bio{}
+% Here goes the biography details.
+%\endbio
+
+%\bio{pic1}
+% Here goes the biography details.
+%\endbio
+
+\end{document}

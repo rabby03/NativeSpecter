@@ -6,7 +6,7 @@ obfuscation, missing debug information, or a partially recovered native graph.
 """
 
 import re
-from .evidence import classify_sink_data_flow
+from .evidence import classify_sink_boundary, classify_sink_data_flow, sink_semantics
 
 
 LIFECYCLE = {
@@ -376,7 +376,19 @@ def annotate_paths(paths):
         item = dict(path)
         nodes = item.get("nodes", [])
         bridges = [node for node in nodes if "jni" in _text(node)]
-        flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(item.get("sink", {}))
+        sink = item.get("sink", {})
+        flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(sink)
+        semantic = sink_semantics(sink) or {}
+        leaves_app, channel = classify_sink_boundary(sink)
+        if semantic.get("role") == "connection_setup":
+            leaves_app = "unknown"
+            channel = "network_connection"
+        elif semantic.get("role") in {"internal_staging", "callback_or_result"}:
+            leaves_app = False
+            channel = semantic.get("channel", "internal")
+        elif semantic.get("role") in {"external_component_delivery", "external_delivery"}:
+            leaves_app = True if sink.get("target_exported") is True else "unknown"
+            channel = semantic.get("channel", "exported_broadcast_or_component")
         item["data_flow"] = {**item.get("data_flow", {}),
                               "data_flow_supported": flow_supported,
                               "flow_status": "static_candidate",
@@ -388,10 +400,18 @@ def annotate_paths(paths):
                                               ["source_to_sink_call_path",
                                                "sink_is_control_only"]),
                               "confidence": flow_confidence,
-                              "potential_exfiltration": flow_supported,
+                              "potential_exfiltration": flow_supported and leaves_app is True,
+                              "potential_staging": flow_supported and leaves_app is not True,
                               "propagation": "heuristic_call_route",
                               "source_to_sink_steps": max(0, len(nodes) - 1),
                               "argument_tracking": "not_available_without_ir"}
+        item["sink_semantics"] = semantic
+        item["boundary_evidence"] = {
+            **item.get("boundary_evidence", {}),
+            "data_leaves_app": leaves_app,
+            "channel": channel,
+            "boundary_state": "confirmed_target" if leaves_app is True else "capability_only",
+        }
         item["alias_analysis"] = {"mode": "symbol_identity_and_path_context",
                                    "aliases": [], "shared_path_nodes": nodes[1:-1],
                                    "jni_boundary_count": len(bridges),

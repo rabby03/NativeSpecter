@@ -5,17 +5,17 @@ from .elf import inspect_elf
 from .ghidra import run_ghidra
 from .radare2 import analyze_radare2
 from .inventory import detect_findings
-from .graph import (build_call_graph, build_unified_graph, candidate_source_sink_paths,
+from .graph import (build_call_graph, build_candidate_graph, build_source_sink_graph,
+                    build_unified_graph, candidate_source_sink_paths,
                     minimal_source_sink_paths)
 from .evidence import compact_suspicious_path, enrich_paths, label_template
 from .apk import extract_native_libraries
 from .exporters import (canonical_analysis, compact_analysis, compact_finding,
                         write_dot, write_html, write_json)
 from .dex import analyze_dex
-from .static_analysis import (analyze_java_features, annotate_paths, bridge_edges,
+from .static_analysis import (bridge_edges,
                               resolve_jni_bridges, static_flow_summary)
 from .report_outputs import write_extended_outputs
-from .advanced_static import analyze_advanced_static
 from .cache_utils import shared_cache_dir
 
 
@@ -79,21 +79,11 @@ def analyze_library(binary_path, output_dir, use_ghidra=False, sample_label=None
         _annotate_function_locations(functions, binary_path, Path(binary_path).name, "native")
     findings = detect_findings(functions, elf.get("imports", []), elf.get("exports", []))
     graph = build_call_graph(functions, edges, lightweight=fast)
-    paths = annotate_paths(minimal_source_sink_paths(candidate_source_sink_paths(
+    paths = minimal_source_sink_paths(candidate_source_sink_paths(
         graph, findings, cutoff=path_cutoff, max_paths=max_paths, minimal_only=True,
         require_data_exit=True, require_data_source=True, require_data_sink=True,
-    )))
-    advanced_static = {}
-    advanced_static = analyze_advanced_static(
-        functions, edges, paths=paths, static_features={},
-        native_functions=functions, elf=elf,
-        fast=fast,
-    )
-    paths = advanced_static["paths"]
-    # Static enrichment may emit alternate records for the same endpoints.
-    # Keep one shortest deterministic route per source/sink pair in every
-    # downstream report and training feature set.
-    paths = minimal_source_sink_paths(paths)
+    ))
+    paths = enrich_paths(paths)
     unified_graph = ({} if fast else
                      build_unified_graph(functions, edges, fallback_file=binary_path,
                                          fallback_container=binary_path.name))
@@ -113,8 +103,10 @@ def analyze_library(binary_path, output_dir, use_ghidra=False, sample_label=None
         "unified_graph": unified_graph,
         "findings": findings,
         "candidate_paths": paths,
+        "candidate_graph": build_candidate_graph(paths),
+        "source_sink_graph": build_source_sink_graph(paths),
         "static_flow": static_flow_summary(paths),
-        "advanced_static": advanced_static,
+        "advanced_static": {},
         "statistics": {
             "function_count": len(functions),
             "edge_count": len(edges),
@@ -231,30 +223,10 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
     paths = enrich_paths(
         paths,
         java_data.get("method_evidence", {}),
-        java_data.get("manifest", {"permissions": [], "components": []}),
+        {"permissions": java_data.get("permissions", []),
+         "components": java_data.get("manifest", {}).get("components", [])},
     )
-    # Candidate filtering keeps semantic data sources and data-bearing sinks
-    # that also reach an explicit external boundary. Local persistence and
-    # staging remain available in the sink inventory and evidence layer, but
-    # are not promoted to exact malicious source-to-exit paths.
-    paths = annotate_paths(paths)
-    advanced_static = {}
-    advanced_static = analyze_advanced_static(
-        functions, edges,
-        method_evidence=java_data.get("method_evidence", {}),
-        manifest=java_data.get("manifest", {}),
-        java_functions=java_data.get("functions", []),
-        native_functions=native_functions,
-        paths=paths,
-        static_features=java_data.get("static_features", {}),
-        fast=fast,
-    )
-    paths = advanced_static["paths"]
-    # Enforce the same one-route-per-pair contract after advanced enrichment.
-    paths = minimal_source_sink_paths(paths)
-    static_features = java_data.get("static_features")
-    if static_features is None:
-        static_features = analyze_java_features(functions, java_data.get("manifest", {}), edges)
+    static_features = {}
     unified_graph = ({} if fast else
                      build_unified_graph(functions, edges, fallback_file=apk_path,
                                          fallback_container=apk_path.name))
@@ -279,10 +251,12 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
         "unified_graph": unified_graph,
         "findings": findings,
         "candidate_paths": paths,
+        "candidate_graph": build_candidate_graph(paths),
+        "source_sink_graph": build_source_sink_graph(paths),
         "jni": jni,
         "static_features": static_features,
         "static_flow": static_flow_summary(paths),
-        "advanced_static": advanced_static,
+        "advanced_static": {},
         "statistics": {
             "function_count": len(functions),
             "edge_count": len(edges),
@@ -292,8 +266,8 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
         },
         "limitations": [
             "Paths are call-graph candidates and do not prove byte-level taint flow.",
-            "JNI registration and indirect native calls are reported as resolved or unresolved evidence; dynamic registration may require manual correlation.",
-            "Fast Radare2 mode recovers direct native calls; stripped, indirect, and dynamically generated calls may remain unresolved.",
+            "JNI registration and dynamically generated calls may require manual correlation.",
+            "Fast Radare2 mode recovers direct native calls; stripped and dynamically generated calls may remain unresolved.",
         ],
     }
     write_json(compact_analysis(result) if fast else canonical_analysis(result),
@@ -316,6 +290,8 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
             "sources": [f for f in source_records if f["kind"] == "source"],
             "sinks": [f for f in source_records if f["kind"] == "sink"],
             "paths": path_records,
+            "candidate_graph": result["candidate_graph"],
+            "source_sink_graph": result["source_sink_graph"],
         }, output_dir / "modular" / "findings" / "source_sink.json", compact=fast)
     write_json(label_template(suspicious_paths, sample_label, sample_class, sample_family),
                output_dir / "modular" / "training" / "labels.json", compact=fast)

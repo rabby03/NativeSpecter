@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from nativespecter.inventory import load_inventory
+from nativespecter.evidence import classify_sink_boundary
 
 
 def main():
@@ -41,10 +42,20 @@ def main():
         original_path = by_nodes.get(tuple(item.get("nodes", [])), {})
         source_catalog = catalog.get(source.get("api"), {})
         sink_catalog = catalog.get(sink.get("api"), {})
+        leaves_app = boundary.get("data_leaves_app")
+        if leaves_app is None:
+            leaves_app, _ = classify_sink_boundary(sink)
+        inferred_exfiltration = (
+            evidence.get("data_flow_supported") is True and leaves_app is True
+        )
         paths.append({
             "path_id": item.get("path_id"),
             "model_malicious": bool(item.get("malicious", False)),
             "malicious_probability": item.get("malicious_probability"),
+            "evidence_score": item.get("evidence_score"),
+            "evidence_probability": item.get("evidence_probability"),
+            "presentation_confidence": item.get("presentation_confidence", "low"),
+            "threshold_crossed": item.get("threshold_crossed", False),
             "nodes": item.get("nodes", []),
             "hops": max(0, len(item.get("nodes", [])) - 1),
             "source": {
@@ -59,9 +70,12 @@ def main():
                 "category": sink.get("category"),
                 "description": sink.get("description") or original_path.get("sink", {}).get("description") or sink_catalog.get("description"),
             },
-            "data_leaves_app": boundary.get("data_leaves_app"),
+            "data_leaves_app": leaves_app,
             "channel": boundary.get("channel"),
-            "potential_exfiltration": evidence.get("potential_exfiltration"),
+            "boundary_state": boundary.get("boundary_state"),
+            "sink_semantics": item.get("sink_semantics", {}),
+            "evidence_reasons": item.get("evidence_reasons", []),
+            "potential_exfiltration": inferred_exfiltration,
             "data_flow_candidate": evidence.get("data_flow_candidate"),
             "evidence_level": evidence.get("evidence_level"),
             "proof_level": evidence.get("proof_level"),

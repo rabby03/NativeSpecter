@@ -8,11 +8,16 @@ labels are kept separate from heuristic behavior categories.
 import argparse
 import hashlib
 import json
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from nativespecter.evidence import sink_semantics
 DEFAULT_ANALYSIS = ROOT / "hashed-apk-fast/modular/analysis/analysis.json"
 DEFAULT_OUTPUT = ROOT / "hashed-apk-fast/modular/training/candidate_paths.json"
 
@@ -77,6 +82,10 @@ def _endpoint(endpoint, node, role):
 def _semantic_role(endpoint, role, channel):
     """Classify the endpoint without treating setup APIs as payload sinks."""
     endpoint = endpoint or {}
+    if role == "sink":
+        semantic = sink_semantics(endpoint)
+        if semantic:
+            return semantic["role"]
     text = " ".join(str(endpoint.get(key, "")) for key in ("symbol", "api", "category")).lower()
     setup_apis = ("accept", "bind", "connect", "getaddrinfo", "listen", "setsockopt", "shutdown", "socket")
     if any(api in text for api in setup_apis):
@@ -158,7 +167,10 @@ def _path_features(path, nodes_by_id):
         "proof_level": data_flow.get("proof_level", "call_path"),
         "evidence_level": data_flow.get("evidence_level", path.get("evidence_level", "unknown")),
         "confidence": data_flow.get("confidence", "unknown"),
-        "potential_exfiltration": data_flow.get("potential_exfiltration", False),
+        "potential_exfiltration": (
+            data_flow.get("data_flow_supported") is True
+            and boundary.get("data_leaves_app") is True
+        ),
         "byte_flow_detected": data_flow.get("byte_flow_detected", False),
     }
     unresolved = data_flow.get("unresolved_reasons", [])

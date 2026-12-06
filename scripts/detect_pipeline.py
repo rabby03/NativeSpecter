@@ -28,7 +28,10 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("detector-output"))
     parser.add_argument("--threshold", type=float, default=0.5)
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--max-paths", type=int, default=100)
+    parser.add_argument(
+        "--max-paths", type=int, default=None,
+        help="maximum candidate paths; default: unlimited",
+    )
     parser.add_argument("--path-cutoff", type=int, default=None)
     parser.add_argument("--workers", type=int, default=None)
     args = parser.parse_args()

@@ -4,6 +4,106 @@ from .evidence import (classify_sink_boundary, classify_sink_data_flow,
                        classify_source_data)
 
 
+def _path_endpoint_name(path, endpoint, fallback=None):
+    value = path.get(endpoint)
+    if isinstance(value, dict):
+        return value.get("symbol") or value.get("api") or fallback
+    return value or fallback
+
+
+def build_candidate_graph(paths):
+    """Build a shared candidate-path DAG from flattened candidate routes.
+
+    The flattened routes remain useful for compatibility, but this view stores
+    each function once and makes shared prefixes/branches explicit.
+    """
+    nodes = {}
+    edges = {}
+    roots = set()
+    sink_nodes = set()
+    for index, path in enumerate(paths or []):
+        if not isinstance(path, dict):
+            continue
+        route = [name for name in path.get("nodes", []) if name]
+        if not route:
+            continue
+        path_id = path.get("path_id", f"path_{index:04d}")
+        roots.add(route[0])
+        sink = _path_endpoint_name(path, "sink", route[-1])
+        sink_nodes.add(sink or route[-1])
+        for position, name in enumerate(route):
+            record = nodes.setdefault(name, {"id": name, "name": name,
+                                              "roles": [], "path_ids": []})
+            role = "source" if position == 0 else "sink" if position == len(route) - 1 else "intermediate"
+            if role not in record["roles"]:
+                record["roles"].append(role)
+            if path_id not in record["path_ids"]:
+                record["path_ids"].append(path_id)
+        for caller, callee in zip(route, route[1:]):
+            key = (caller, callee)
+            edge = edges.setdefault(key, {"caller": caller, "callee": callee,
+                                          "path_ids": []})
+            if path_id not in edge["path_ids"]:
+                edge["path_ids"].append(path_id)
+    node_records = [nodes[name] for name in sorted(nodes)]
+    edge_records = [edges[key] for key in sorted(edges)]
+    shared_nodes = sum(len(record["path_ids"]) > 1 for record in node_records)
+    return {
+        "schema_version": "1.0",
+        "kind": "candidate_graph",
+        "nodes": node_records,
+        "edges": edge_records,
+        "roots": sorted(roots),
+        "sink_nodes": sorted(sink_nodes),
+        "statistics": {
+            "node_count": len(node_records),
+            "edge_count": len(edge_records),
+            "source_count": len(roots),
+            "sink_count": len(sink_nodes),
+            "shared_node_count": shared_nodes,
+            "branch_count": sum(1 for node in node_records
+                                 if sum(edge["caller"] == node["id"] for edge in edge_records) > 1),
+        },
+    }
+
+
+def build_source_sink_graph(paths):
+    """Build a source-rooted forest with shared prefixes and sink leaves."""
+    candidate = build_candidate_graph(paths)
+    grouped = defaultdict(list)
+    for index, path in enumerate(paths or []):
+        if not isinstance(path, dict) or not path.get("nodes"):
+            continue
+        route = [name for name in path.get("nodes", []) if name]
+        grouped[route[0]].append({
+            "path_id": path.get("path_id", f"path_{index:04d}"),
+            "route": route,
+            "sink": _path_endpoint_name(path, "sink", route[-1]),
+        })
+    trees = []
+    for source in sorted(grouped):
+        source_paths = grouped[source]
+        subtree = build_candidate_graph([{"path_id": item["path_id"], "nodes": item["route"],
+                                          "sink": {"symbol": item["sink"]}}
+                                         for item in source_paths])
+        subtree["kind"] = "source_sink_tree"
+        subtree["source"] = source
+        subtree["sink_leaves"] = sorted({item["sink"] for item in source_paths if item["sink"]})
+        trees.append(subtree)
+    return {
+        "schema_version": "1.0",
+        "kind": "source_sink_forest",
+        "trees": trees,
+        "statistics": {
+            "tree_count": len(trees),
+            "node_count": sum(tree["statistics"]["node_count"] for tree in trees),
+            "edge_count": sum(tree["statistics"]["edge_count"] for tree in trees),
+            "sink_count": len(candidate.get("sink_nodes", [])),
+            "shared_prefix_node_count": sum(tree["statistics"]["shared_node_count"] for tree in trees),
+        },
+    }
+
+
 def function_location(item, fallback_file=None, fallback_container=None):
     """Return a stable, human-readable location for a function record.
 
@@ -123,7 +223,7 @@ def _predecessors(graph, node):
     return graph.predecessors.get(node, ())
 
 
-def _bfs_to_callers(graph, start):
+def _bfs_to_callers(graph, start, cutoff=None):
     """Return a parent map from a callee to every reachable caller.
 
     Keeping one parent per node has the same shortest-path behavior as storing
@@ -132,13 +232,17 @@ def _bfs_to_callers(graph, start):
     only for the winning source/sink pair.
     """
     parents = {start: None}
+    depths = {start: 0}
     queue = deque([start])
     while queue:
         node = queue.popleft()
+        if cutoff is not None and depths[node] >= cutoff:
+            continue
         for caller in sorted(_predecessors(graph, node)):
             if caller in parents:
                 continue
             parents[caller] = node
+            depths[caller] = depths[node] + 1
             queue.append(caller)
     return parents
 
@@ -321,7 +425,7 @@ def build_unified_graph(functions, edges, fallback_file=None, fallback_container
         },
     }
 
-def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=500,
+def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=None,
                                 minimal_only=True, require_data_exit=False,
                                 require_data_source=False, require_data_sink=False):
     """Find deterministic candidate routes between matched APIs.
@@ -381,24 +485,29 @@ def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=500,
     # implementation ran a new shortest-path search for every possible common
     # caller context, which made large APK graphs appear to hang even though
     # the requested result was only one route per source/sink pair.
-    shortest_from_source = {
-        source: _bfs_to_callers(graph, source)
-        for source in sorted(source_nodes)
-    } if minimal_only else {}
-    shortest_from_sink = {
-        sink: _bfs_to_callers(graph, sink)
-        for sink in sorted(sink_nodes)
-    } if minimal_only else {}
-    source_contexts = {
-        source: set(routes) for source, routes in shortest_from_source.items()
-    } if minimal_only else {
-        source: _reachable(graph.predecessors, source) for source in source_nodes
-    }
-    sink_contexts = {
-        sink: set(routes) for sink, routes in shortest_from_sink.items()
-    } if minimal_only else {
-        sink: _reachable(graph.predecessors, sink) for sink in sink_nodes
-    }
+    # Keep BFS results lazy.  Most callers request a small max_paths value,
+    # while the old implementation traversed the complete graph for every
+    # source and sink before emitting the first result.
+    shortest_from_source = {}
+    shortest_from_sink = {}
+    source_contexts = {}
+    sink_contexts = {}
+
+    def source_routes(source):
+        if source not in source_contexts:
+            routes = _bfs_to_callers(graph, source, cutoff=cutoff) if minimal_only else None
+            shortest_from_source[source] = routes
+            source_contexts[source] = (set(routes) if minimal_only else
+                                       _reachable(graph.predecessors, source))
+        return source_contexts[source]
+
+    def sink_routes(sink):
+        if sink not in sink_contexts:
+            routes = _bfs_to_callers(graph, sink, cutoff=cutoff) if minimal_only else None
+            shortest_from_sink[sink] = routes
+            sink_contexts[sink] = (set(routes) if minimal_only else
+                                   _reachable(graph.predecessors, sink))
+        return sink_contexts[sink]
     results = []
     for source in sorted(source_nodes):
         for sink in sorted(sink_nodes):
@@ -409,8 +518,8 @@ def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=500,
                 # callee, while the method that calls it later calls the sink.
                 # Find a common caller context and represent the logical route
                 # as source -> context -> sink.
-                source_region = source_contexts[source]
-                sink_region = sink_contexts[sink]
+                source_region = source_routes(source)
+                sink_region = sink_routes(sink)
                 contexts = sorted(source_region & sink_region)
                 node_paths = []
                 if minimal_only:
@@ -512,16 +621,27 @@ def minimal_source_sink_paths(paths):
     """Keep one shortest deterministic route for each source-to-sink pair."""
     shortest = {}
     for path in paths or []:
-        source = path.get("source", {}).get("symbol")
-        sink = path.get("sink", {}).get("symbol")
+        source_record = path.get("source", {})
+        sink_record = path.get("sink", {})
+        # Overload/signature spellings are implementation variants of the
+        # same behavior.  Collapse them to the catalog API identity so they
+        # cannot inflate the suspicious-path count.
+        source = source_record.get("api") or source_record.get("symbol")
+        sink = sink_record.get("api") or sink_record.get("symbol")
         nodes = path.get("nodes", [])
         if not source or not sink or not nodes:
             continue
         key = (source, sink)
         current = shortest.get(key)
-        if current is None or (len(nodes), tuple(nodes)) < (len(current.get("nodes", [])), tuple(current.get("nodes", []))):
+        if current is None or (len(nodes), tuple(nodes)) < (
+                len(current.get("nodes", [])), tuple(current.get("nodes", []))):
             shortest[key] = path
-    return [shortest[key] for key in sorted(shortest)]
+    result = []
+    for index, key in enumerate(sorted(shortest)):
+        item = dict(shortest[key])
+        item["path_id"] = f"path_{index:04d}_{key[0]}_to_{key[1]}"
+        result.append(item)
+    return result
 
 
 def unique_source_sink_paths(paths):
@@ -529,8 +649,10 @@ def unique_source_sink_paths(paths):
     unique = []
     seen = set()
     for path in paths or []:
-        source = path.get("source", {}).get("symbol")
-        sink = path.get("sink", {}).get("symbol")
+        source_record = path.get("source", {})
+        sink_record = path.get("sink", {})
+        source = source_record.get("api") or source_record.get("symbol")
+        sink = sink_record.get("api") or sink_record.get("symbol")
         nodes = tuple(path.get("nodes", []) or [])
         key = (source, sink, nodes)
         if not source or not sink or not nodes or key in seen:

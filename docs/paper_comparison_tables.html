@@ -28,7 +28,7 @@
 <h2>FlowDroid</h2>
 <table><thead><tr><th>Capability</th><th>FlowDroid</th><th>NativeSpecter</th></tr></thead><tbody>
 <tr><td>Java/Dalvik analysis</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-<tr><td>Native-code analysis</td><td class="partial">Limited/conservative native modeling</td><td class="yes">Yes, through ELF/Ghidra analysis</td></tr>
+<tr><td>Native-code analysis</td><td class="partial">Limited/conservative native modeling</td><td class="yes">Yes, through ELF/lightweight Radare2 analysis</td></tr>
 <tr><td>Lifecycle modeling</td><td class="yes">Core technique</td><td class="no">Not a full lifecycle taint model</td></tr>
 <tr><td>Context/flow sensitivity</td><td class="yes">Core technique</td><td class="no">Not currently implemented as taint sensitivity</td></tr>
 <tr><td>Field/object sensitivity</td><td class="yes">Yes</td><td class="no">No</td></tr>
@@ -80,7 +80,7 @@
 <h2>JN-SAF</h2>
 <table><thead><tr><th>Capability</th><th>JN-SAF</th><th>NativeSpecter</th></tr></thead><tbody>
 <tr><td>JNI-aware analysis</td><td class="yes">Core technique</td><td class="yes">Explicit inventory and graph boundaries</td></tr>
-<tr><td>NDK/native binary model</td><td class="yes">Comprehensive JNI/NDK model</td><td class="partial">Symbol/API taxonomy plus Ghidra graph</td></tr>
+<tr><td>NDK/native binary model</td><td class="yes">Comprehensive JNI/NDK model</td><td class="partial">Symbol/API taxonomy plus lightweight native graph</td></tr>
 <tr><td>Inter-language points-to</td><td class="yes">Context-sensitive</td><td class="no">Not implemented</td></tr>
 <tr><td>Summary-based analysis</td><td class="yes">SBDA algorithm</td><td class="no">Not implemented</td></tr>
 <tr><td>Java → native flow</td><td class="yes">Data-flow propagation</td><td>Modeled as candidate path</td></tr>
@@ -90,7 +90,7 @@
 
 <h2>JuCify</h2>
 <table><thead><tr><th>Capability</th><th>JuCify</th><th>NativeSpecter</th></tr></thead><tbody>
-<tr><td>Native call graph</td><td class="yes">Pre-computed</td><td class="yes">Recovered through Ghidra/ELF pipeline</td></tr>
+<tr><td>Native call graph</td><td class="yes">Pre-computed</td><td class="yes">Recovered through Radare2/ELF pipeline</td></tr>
 <tr><td>Java/native graph merge</td><td class="yes">Core technique</td><td class="yes">Core technique</td></tr>
 <tr><td>Cross-language invocation recovery</td><td class="yes">Symbolic execution</td><td class="partial">Matcher and recovered edges</td></tr>
 <tr><td>Unified representation</td><td class="yes">Jimple model</td><td class="partial">Merged indexed call graph</td></tr>
@@ -124,7 +124,7 @@
 
 <h2>NativeGuard</h2>
 <table><thead><tr><th>Capability</th><th>NativeGuard</th><th>NativeSpecter</th></tr></thead><tbody>
-<tr><td>Native-code analysis</td><td class="partial">Policy-oriented analysis</td><td class="yes">Static ELF/Ghidra analysis</td></tr>
+<tr><td>Native-code analysis</td><td class="partial">Policy-oriented analysis</td><td class="yes">Static ELF/lightweight native analysis</td></tr>
 <tr><td>Runtime isolation</td><td class="yes">Core technique</td><td class="no">No</td></tr>
 <tr><td>Privilege restriction</td><td class="yes">Enforced sandbox policy</td><td class="no">Not enforced</td></tr>
 <tr><td>Java/native interaction control</td><td class="yes">Restricted</td><td class="partial">Observed/modelled as candidate routes</td></tr>
@@ -162,7 +162,7 @@
 <h2>Summary comparison</h2>
 <table><thead><tr><th>Capability</th><th>Related papers collectively</th><th>NativeSpecter</th></tr></thead><tbody>
 <tr><td>Java/Dalvik analysis</td><td class="yes">Strong coverage across FlowDroid, Amandroid, IccTA, DroidSafe</td><td class="yes">Yes through DEX graph extraction</td></tr>
-<tr><td>Native-code analysis</td><td class="partial">Strong in DroidNative, Going Native, JN-SAF, JuCify</td><td class="yes">ELF plus Ghidra recovery</td></tr>
+<tr><td>Native-code analysis</td><td class="partial">Strong in DroidNative, Going Native, JN-SAF, JuCify</td><td class="yes">ELF plus lightweight Radare2 recovery</td></tr>
 <tr><td>JNI-aware cross-language analysis</td><td class="yes">Core in JN-SAF and JuCify</td><td class="partial">Explicit candidate graph/taxonomy</td></tr>
 <tr><td>Source/sink classification</td><td class="yes">SuSi and Android taint tools</td><td class="yes">Broad manually curated inventory</td></tr>
 <tr><td>Precise taint propagation</td><td class="yes">Core in FlowDroid/Amandroid/JN-SAF/DroidSafe</td><td class="no">Not currently implemented</td></tr>

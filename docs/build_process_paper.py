@@ -65,7 +65,7 @@ def architecture_page(pdf):
     box(ax, .05, .78, .25, .11, "APK input\nDEX + manifest + .so", GREEN)
     box(ax, .38, .83, .25, .10, "Androguard\nJava/Dex graph", CYAN)
     box(ax, .38, .65, .25, .10, "ELF inspection\nimports/exports", CYAN)
-    box(ax, .38, .47, .25, .10, "Ghidra\nfunctions/edges", CYAN)
+    box(ax, .38, .47, .25, .10, "Radare2/ELF\nfunctions/edges", CYAN)
     box(ax, .70, .65, .25, .10, "sources.json\nsinks.json", ORANGE)
     box(ax, .70, .45, .25, .10, "API/JNI/Bionic/\nSQLite/HAL matching", ORANGE)
     box(ax, .37, .25, .27, .10, "Merged call graph\nJava + native", GREEN)
@@ -90,7 +90,7 @@ def algorithm_page(pdf):
 
   for each library in libraries:
       elf ← InspectELF(library)
-      native ← GhidraRecoverFunctionsAndEdges(library)
+      native ← RecoverNativeFunctionsAndEdges(library)
       findings += MatchInventory(native.functions, elf.imports, elf.exports)
       functions += Prefix(native.functions, abi, library)
       edges += Prefix(native.edges, abi, library)
@@ -116,7 +116,7 @@ def algorithm_page(pdf):
     fig.text(.08, .325, "\n".join(textwrap.wrap(body, 105)), fontsize=9.4, va="top")
     fig.text(.08, .18, "Complexity note", fontsize=12, weight="bold", color=BLUE)
     body = ("The path search is bounded by a configurable cutoff and maximum path count. It is therefore a "
-            "scalable candidate-finding stage, not a sound whole-program taint solver. Ghidra recovery, "
+            "scalable candidate-finding stage, not a sound whole-program taint solver. Native backend recovery, "
             "stripped symbols, indirect calls, reflection, callbacks, and JNI registration can affect coverage.")
     fig.text(.08, .145, "\n".join(textwrap.wrap(body, 105)), fontsize=9.4, va="top")
     pdf.savefig(fig, bbox_inches="tight")
@@ -199,8 +199,8 @@ def text_pages(pdf):
     ])
     text_page(pdf, "3. Inputs, transformations, and outputs", [
         ("Inputs", "For an APK, the tool consumes the package, DEX files, manifest, and extracted native libraries. For a standalone ELF, it consumes the binary and its imports, exports, symbols, and recovered native graph. The inventory is stored in nativespecter/data/sources.json and sinks.json."),
-        ("Transformations", "DEX analysis produces Java functions, edges, method evidence, permissions, and components. ELF inspection records binary metadata and symbols. Ghidra recovery produces native functions and edges when available. Native names are prefixed with ABI/library context before being merged with Java nodes."),
-        ("Outputs", "The analyzer writes analysis.json, source_sink.json, suspicious source-to-sink reports, compact reports, graph JSON/DOT/HTML artifacts, labels, and statistics. Findings include the matched API, category, library, confidence, context requirement, and evidence type."),
+        ("Transformations", "DEX analysis produces Java functions, edges, method evidence, permissions, and components. ELF inspection and the default lightweight Radare2 backend recover binary metadata, symbols, functions, and edges without requiring Ghidra. Native names are prefixed with ABI/library context before being merged with Java nodes."),
+        ("Outputs", "The analyzer writes analysis.json, source_sink.json, suspicious source-to-sink reports, compact reports, graph JSON/DOT/HTML artifacts, labels, and statistics. The separate training pipeline caches APK fingerprints, skips failed/timeout/zero-path samples, trains a graph/path classifier, and records validation/test metrics. Permissions are retained as analysis evidence but are not currently model features."),
         ("Reproducibility", "Inventory records are explicit JSON objects with API aliases and metadata. The matcher can be probed independently. The repository’s reports preserve the backend used and list limitations such as stripped symbols, indirect calls, and the absence of proven byte-level taint flow."),
     ])
     text_page(pdf, "4. Source/sink taxonomy", [
@@ -214,7 +214,7 @@ def text_pages(pdf):
         ("Source/sink discovery", "SuSi demonstrates why source/sink lists can be generated and categorized rather than maintained only as ad-hoc lists. NativeSpecter uses an explicit, reviewable inventory because its scope includes malware behaviors, native symbols, JNI, Bionic/Linux, and HAL operations that are outside a conventional Android API-only list."),
         ("Native and inter-language analysis", "JN-SAF and JuCify directly address the Java/native gap. JN-SAF computes inter-language points-to/data-flow information with JNI/NDK modeling and summary-based analysis. JuCify recovers cross-language invocations, merges native and bytecode call graphs, and creates a Jimple-compatible unified model. NativeSpecter adopts the boundary visibility and graph-unification direction, not those full algorithms."),
         ("Native malware and measurement", "Going Native motivates treating native components as security-relevant and measuring their system interactions. DroidNative motivates analyzing malware embedded in native code. NativeSpecter complements those directions with an explainable source/sink catalog and mixed graph paths."),
-        ("Evaluation literature", "TaintBench and controlled tool-comparison studies show that benchmark choice, configuration, reflection, ICC, framework modeling, and tool maintenance materially affect results. NativeSpecter should therefore be evaluated with labeled mixed Java/native benchmarks rather than only API-match counts."),
+        ("Evaluation literature", "TaintBench and controlled tool-comparison studies show that benchmark choice, configuration, reflection, ICC, framework modeling, and tool maintenance materially affect results. NativeSpecter now provides reproducible train/validation/test splits, class-weighted graph/path training, validation threshold selection, early stopping, resumable continual learning, and precision/recall/F1-style reports, but these metrics must still be measured on a reviewed benchmark."),
     ])
     text_page(pdf, "6. What the process solves—and what it does not", [
         ("Problems addressed", "The workflow exposes native libraries that Java-only scans may overlook; makes JNI transfers searchable; connects Java callers to native functions and back; highlights low-level data collection and output; provides consistent families for defensive triage; and produces machine-readable evidence for review and downstream tooling."),
@@ -254,7 +254,7 @@ def references_page(pdf):
         for line in lines:
             fig.text(.075,y,line,fontsize=8.6,va="top"); y-=.020
         y-=.012
-    fig.text(.075,.10,"Repository sources consulted: nativespecter/analyzer.py, graph.py, inventory.py, dex.py, elf.py, ghidra.py, and data/sources.json plus data/sinks.json.",fontsize=8.2,color=GRAY)
+    fig.text(.075,.10,"Repository sources consulted: nativespecter/analyzer.py, graph.py, inventory.py, dex.py, elf.py, radare2.py, ml.py, and data/sources.json plus data/sinks.json.",fontsize=8.2,color=GRAY)
     pdf.savefig(fig,bbox_inches="tight")
     plt.close(fig)
 
@@ -268,10 +268,11 @@ def main():
         fig.text(.08,.57,"Prepared: December 2026",fontsize=10,color=GRAY)
         fig.text(.08,.43,"Abstract",fontsize=13,weight="bold",color=BLUE)
         abstract=("NativeSpecter analyzes Android Java/Dex code and native ELF libraries as a connected "
-                  "candidate call graph. It combines DEX extraction, ELF inspection, Ghidra recovery, "
-                  "source/sink inventory matching, JNI-aware normalization, and bounded source-to-sink path "
-                  "search. This document explains the process, its research foundations, the blind spots it "
-                  "reduces, and the stronger algorithms still required for proof-level inter-language taint analysis.")
+                  "candidate call graph. It combines DEX extraction, ELF inspection, lightweight Radare2/native "
+                  "recovery, source/sink inventory matching, JNI-aware normalization, bounded source-to-sink "
+                  "path search, and an optional graph/path malware classifier. This document explains the "
+                  "process, its research foundations, the blind spots it reduces, and the stronger algorithms "
+                  "still required for proof-level inter-language taint analysis.")
         fig.text(.08,.395,"\n".join(textwrap.wrap(abstract,95)),fontsize=11,va="top",linespacing=1.5)
         fig.text(.08,.18,"Keywords: Android security; native code; JNI; source and sink; call graph; malware analysis; taint analysis",fontsize=9,color=GRAY)
         pdf.savefig(fig,bbox_inches="tight"); plt.close(fig)

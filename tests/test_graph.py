@@ -139,6 +139,20 @@ def test_minimal_source_sink_paths_deduplicates_routes():
     assert result[1]["nodes"] == ["source2", "sink"]
 
 
+def test_minimal_paths_collapse_api_overloads():
+    result = minimal_source_sink_paths([
+        {"source": {"api": "Camera.read", "symbol": "Camera.read()"},
+         "sink": {"api": "Socket.send", "symbol": "Socket.send(byte[])"},
+         "nodes": ["s", "long", "k"]},
+        {"source": {"api": "Camera.read", "symbol": "Camera.read(int)"},
+         "sink": {"api": "Socket.send", "symbol": "Socket.send(byte[], int)"},
+         "nodes": ["s", "k"]},
+    ])
+    assert len(result) == 1
+    assert result[0]["nodes"] == ["s", "k"]
+    assert result[0]["path_id"].startswith("path_0000_Camera.read_to_Socket.send")
+
+
 def test_default_path_search_has_no_hop_cutoff():
     # The source is a callee of the shared caller.  The logical route then
     # follows a long caller-to-callee chain to the sink.  This is deliberately

@@ -548,130 +548,6 @@ def summarize_native_side_effects(functions):
             ]}
 
 
-def resolve_indirect_calls(functions, edges):
-    """Record indirect call sites and conservative symbol candidates."""
-    known = sorted({_name(function) for function in functions or [] if _name(function)})
-    direct_pairs = {(edge.get("caller"), edge.get("callee")) for edge in edges or []}
-    records = []
-    for function in functions or []:
-        caller = _name(function)
-        instructions = function.get("instructions", []) if isinstance(function, dict) else []
-        for instruction in instructions:
-            text = str(instruction)
-            if not re.search(r"\b(?:blr|jalr|call\s*\*|call\s*\[|icall|invoke-virtual|invoke-interface)\b", text, re.IGNORECASE):
-                continue
-            register = next(iter(re.findall(r"\b(?:x|r|w)\d+\b", text, re.IGNORECASE)), None)
-            candidates = [name for name in known if name in text and (caller, name) not in direct_pairs]
-            records.append({"caller": caller, "site": text, "register": register,
-                            "candidate_targets": candidates,
-                            "resolution": "symbol_text_candidate" if candidates else "unresolved",
-                            "confidence": "low" if candidates else "unresolved"})
-    return {"calls": records,
-            "statistics": {"indirect_call_count": len(records),
-                           "resolved_candidate_count": sum(bool(x["candidate_targets"]) for x in records)},
-            "limitations": [
-                "Register points-to sets and virtual dispatch targets may remain incomplete.",
-            ]}
-
-
-def resolve_dispatch_targets(functions, edges):
-    """Resolve candidate virtual/interface/function-pointer targets."""
-    names = sorted({_name(function) for function in functions or [] if _name(function)})
-    records = []
-    for function in functions or []:
-        caller = _name(function)
-        instructions = function.get("instructions", []) if isinstance(function, dict) else []
-        for instruction in instructions:
-            text = str(instruction)
-            if not re.search(r"invoke-(?:virtual|interface|super)|(?:blr|jalr|call\s*\*)", text, re.I):
-                continue
-            method_match = re.search(r"->([A-Za-z_$<>][\w$<>]*)", text)
-            method = method_match.group(1) if method_match else None
-            candidates = [name for name in names if method and re.search(
-                rf"(?:->|::|\.){re.escape(method)}(?:\(|$)", name)]
-            records.append({"caller": caller, "instruction": text, "method": method,
-                            "candidate_targets": candidates,
-                            "resolution": "name_and_signature_candidates" if candidates else "unresolved",
-                            "confidence": "medium" if candidates else "unresolved"})
-    hierarchy = resolve_class_hierarchy(functions, edges)
-    for record in records:
-        method = record.get("method")
-        if not method:
-            continue
-        record["hierarchy_candidates"] = [item["target"] for item in hierarchy["method_resolution"]
-                                          if item.get("method") == method]
-        if record["hierarchy_candidates"]:
-            record["candidate_targets"] = sorted(set(record["candidate_targets"]) |
-                                                   set(record["hierarchy_candidates"]))
-            record["resolution"] = "hierarchy_and_signature_candidates"
-            record["confidence"] = "medium"
-    return {"calls": records,
-            "statistics": {"dispatch_site_count": len(records),
-                           "resolved_candidate_count": sum(bool(x["candidate_targets"]) for x in records)},
-            "hierarchy": hierarchy,
-            "limitations": ["Runtime receiver types and dynamically generated classes remain unknown."]}
-
-
-def resolve_class_hierarchy(functions, edges):
-    """Recover class inheritance/interfaces and resolve dispatch by hierarchy.
-
-    The resolver accepts common DEX names (``Lpkg/Child;->method``), Java
-    dotted names, and native C++ scopes.  It deliberately keeps all valid
-    subtype candidates instead of selecting one unsound target.
-    """
-    names = [_name(item) for item in functions or [] if _name(item)]
-    classes = {}
-    relations = []
-    for function in functions or []:
-        name = _name(function)
-        owner = name.split("->", 1)[0] if "->" in name else name.rsplit(".", 1)[0] if "." in name else ""
-        owner = owner.strip("L;").replace("/", ".")
-        if owner:
-            classes.setdefault(owner, {"name": owner, "bases": set(), "interfaces": set()})
-        text = " ".join(str(x) for x in (function.get("instructions", []) if isinstance(function, dict) else []))
-        for match in re.finditer(r"(?:extends|implements|super|base)\s+([\w/$.;]+)", text, re.I):
-            base = match.group(1).strip("L;").replace("/", ".")
-            if owner and base:
-                classes[owner]["bases"].add(base)
-                relations.append({"child": owner, "parent": base, "kind": "declared"})
-    for edge in edges or []:
-        if str(edge.get("kind", "")).lower() not in {"inherits", "extends", "implements", "subclass"}:
-            continue
-        child = str(edge.get("caller", "")).strip("L;").replace("/", ".")
-        parent = str(edge.get("callee", "")).strip("L;").replace("/", ".")
-        if child and parent:
-            classes.setdefault(child, {"name": child, "bases": set(), "interfaces": set()})["bases"].add(parent)
-            relations.append({"child": child, "parent": parent, "kind": edge.get("kind", "hierarchy")})
-    descendants = {name: set() for name in classes}
-    changed = True
-    while changed:
-        changed = False
-        for child, info in classes.items():
-            for base in info["bases"]:
-                targets = descendants.setdefault(base, set()) | {child} | descendants.get(child, set())
-                if not targets <= descendants.setdefault(base, set()):
-                    descendants[base].update(targets)
-                    changed = True
-    methods = []
-    for name in names:
-        if "->" not in name and "." not in name:
-            continue
-        owner = name.split("->", 1)[0] if "->" in name else name.rsplit(".", 1)[0]
-        method = name.rsplit("->", 1)[-1] if "->" in name else name.rsplit(".", 1)[-1]
-        normalized_owner = owner.strip("L;").replace("/", ".")
-        for subtype in sorted(descendants.get(normalized_owner, set())):
-            candidate = next((item for item in names if item.split("->", 1)[0].strip("L;").replace("/", ".") == subtype
-                              and item.rsplit("->", 1)[-1] == method), None)
-            if candidate:
-                methods.append({"declaring_class": normalized_owner, "subtype": subtype,
-                                "method": method, "target": candidate})
-    return {"classes": [{"name": key, "bases": sorted(value["bases"]),
-                         "descendants": sorted(descendants.get(key, set()))}
-                        for key, value in sorted(classes.items())],
-            "relations": relations, "method_resolution": methods,
-            "mode": "transitive_class_hierarchy_resolution"}
-
-
 def summarize_cross_language_flow(paths, jni_result, jni_values):
     """Summarize source/sink paths that cross a Java/native boundary."""
     bridges = {(item.get("java"), item.get("native")) for item in jni_result.get("bridges", [])}
@@ -1374,10 +1250,10 @@ def resolve_native_operations(functions=None, elf=None):
                                     "argument_registers": abi_registers["arguments"],
                                     "return_register": abi_registers["return"]},
                             "confidence": "high" if direct_symbol else "medium"})
-        if re.search(r"\b(?:blr|call\s+\*|jalr|indirect_call)\b", text, re.IGNORECASE):
-            unresolved.append({"function": name, "reason": "indirect_native_call", "instruction": text})
         if re.search(r"\bsyscall\b", text, re.IGNORECASE) and not candidates:
             unresolved.append({"function": name, "reason": "raw_syscall_number_unresolved", "instruction": text})
+        if re.search(r"\b(?:blr|jalr|bx)\s+\w+", text, re.IGNORECASE):
+            unresolved.append({"function": name, "reason": "indirect_native_call", "instruction": text})
     recorded_symbols = {item.get("symbol") for item in records if item.get("symbol")}
     for symbol in sorted(names):
         operation = symbol.split("@", 1)[0].lower()
@@ -1702,23 +1578,15 @@ def analyze_advanced_static(functions, edges, method_evidence=None, manifest=Non
         return {
             "mode": "fast_static",
             "points_to": {"mode": "fast_skipped", "resolved_aliases": 0},
-            "byte_flow": {
-                "paths": [],
-                "statistics": {"path_count": 0, "paths_with_byte_ranges": 0},
-                "mode": "fast_skipped",
-            },
             "paths": propagated_paths,
         }
     points_to = infer_points_to(method_evidence, functions, edges)
     ir = build_static_ir(functions, edges, method_evidence)
     registered_jni = resolve_registered_jni(java_functions or [], native_functions or [], method_evidence)
-    icc = resolve_icc(manifest or {}, static_features, method_evidence)
-    intent_extras = resolve_intent_extras(method_evidence, edges)
     reflection_loading = resolve_reflection_and_loading(method_evidence, functions)
     native_operations = resolve_native_operations(functions, elf)
     android_context = resolve_android_context(manifest, java_functions or functions, static_features)
     android_framework = resolve_android_framework_semantics(manifest, method_evidence, static_features)
-    lifecycle = resolve_lifecycle(static_features, manifest or {}, java_functions or [])
     jni_bridges = {"bridges": [], "unresolved": []}
     # Conventional bridge records are supplied by the analyzer through the
     # native/java function sets; recover the same identities for the advanced
@@ -1728,14 +1596,10 @@ def analyze_advanced_static(functions, edges, method_evidence=None, manifest=Non
     jni_state = resolve_jni_state_bindings(jni_bridges, method_evidence, native_functions)
     jni_values = resolve_jni_value_transfers(jni_bridges)
     native_effects = summarize_native_side_effects(native_functions or functions)
-    indirect_calls = resolve_indirect_calls(functions, edges)
-    dispatch_targets = resolve_dispatch_targets(functions, edges)
     cross_language_flow = summarize_cross_language_flow(paths or [], jni_bridges, jni_values)
     buffer_flow = infer_buffer_string_flow(method_evidence, functions)
     constants = propagate_constants(method_evidence, functions)
     propagated_paths = propagate_static_candidates(paths or [], points_to, method_evidence, functions)
-    byte_flow = analyze_byte_ranges(propagated_paths, method_evidence, functions, jni_values)
-    propagated_paths = _merge_byte_flow_into_paths(propagated_paths, byte_flow)
     return {
         "ir": ir,
         "points_to": points_to,
@@ -1743,15 +1607,9 @@ def analyze_advanced_static(functions, edges, method_evidence=None, manifest=Non
         "jni_state_bindings": jni_state,
         "jni_value_transfers": jni_values,
         "native_side_effects": native_effects,
-        "indirect_calls": indirect_calls,
-        "dispatch_targets": dispatch_targets,
         "cross_language_flow": cross_language_flow,
         "buffer_string_flow": buffer_flow,
         "constant_propagation": constants,
-        "byte_flow": byte_flow,
-        "icc_resolution": icc,
-        "intent_extras_resolution": intent_extras,
-        "lifecycle_resolution": lifecycle,
         "reflection_resolution": reflection_loading["reflection"],
         "dynamic_loading_resolution": reflection_loading["dynamic_loading"],
         "native_operations": native_operations,

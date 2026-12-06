@@ -47,7 +47,9 @@ def analyze_radare2(binary_path, fast=True, cache_dir=None):
     binary_path = Path(binary_path).resolve()
     cache_path = None
     if cache_dir:
-        mode = "fast" if fast else "full"
+        # v2 fast extraction uses one indexed analysis-graph request
+        # rather than per-function pdfj requests.
+        mode = "fast-v2" if fast else "full"
         cache_path = Path(cache_dir).resolve() / f"{sha256_file(binary_path)}.{mode}.json"
         try:
             if cache_path.is_file():
@@ -107,41 +109,95 @@ def analyze_radare2(binary_path, fast=True, cache_dir=None):
 
         edges = []
         edge_keys = set()
-        for function in list(functions.values()):
-            address = function.get("address")
-            if address is None:
-                continue
-            disassembly = _json(r2, f"pdfj @ {address}", {})
-            operations = disassembly.get("ops", []) if isinstance(disassembly, dict) else []
-            hints = []
-            for operation in operations:
-                if not isinstance(operation, dict):
+
+        def add_edge(caller, target, resolution):
+            callee = address_to_name.get(target)
+            if not callee or callee == caller:
+                return
+            key = (caller, callee)
+            if key in edge_keys:
+                return
+            edge_keys.add(key)
+            edges.append({
+                "caller": caller, "callee": callee,
+                "kind": "native_call", "language": "native",
+                "resolution": resolution,
+            })
+
+        if fast:
+            # ``aflj`` already contains Radare2's indexed call references.
+            # Avoid one ``pdfj`` subprocess/JSON traversal per function: on
+            # large or packed libraries that quadratic-looking Python/r2pipe
+            # boundary dominates the otherwise lightweight fast scan.
+            for item in recovered:
+                if not isinstance(item, dict):
                     continue
-                text = str(operation.get("opcode") or operation.get("disasm") or "")
-                lowered = text.lower()
-                if any(marker in lowered for marker in (
-                    "registernatives", "jninativemethod", "callmethod",
-                    "getmethodid", "getstaticmethodid", "jnionload",
-                )):
-                    hints.append(text)
-                if operation.get("type") not in {"call", "rcall"} and not lowered.startswith(("call ", "bl ", "blx ")):
+                caller = _name(item.get("name") or item.get("realname"))
+                for reference in item.get("callrefs", []) or []:
+                    if isinstance(reference, dict):
+                        target = next((_number(reference.get(key)) for key in
+                                       ("addr", "at", "jump", "refptr")
+                                       if _number(reference.get(key)) is not None), None)
+                    else:
+                        target = _number(reference)
+                    if caller and target is not None:
+                        add_edge(caller, target, "radare2_callref_index")
+
+            # Older Radare2 builds do not expose ``callrefs`` in ``aflj``.
+            # In that case request the complete analysis graph once instead
+            # of falling back to one ``pdfj`` command per function.
+            if not edges:
+                analysis_graph = _json(r2, "agj", [])
+                for item in analysis_graph if isinstance(analysis_graph, list) else []:
+                    if not isinstance(item, dict):
+                        continue
+                    caller = _name(item.get("name") or item.get("realname"))
+                    for block in item.get("blocks", []) or []:
+                        for operation in block.get("ops", []) if isinstance(block, dict) else []:
+                            if not isinstance(operation, dict):
+                                continue
+                            lowered = str(operation.get("opcode") or operation.get("disasm") or "").lower()
+                            if any(marker in lowered for marker in (
+                                "registernatives", "jninativemethod", "callmethod",
+                                "getmethodid", "getstaticmethodid", "jnionload",
+                            )):
+                                function = functions.get(caller)
+                                if function is not None:
+                                    function.setdefault("instructions", []).append(lowered)
+                            target = next((_number(operation.get(key)) for key in
+                                           ("jump", "ptr", "refptr")
+                                           if _number(operation.get(key)) is not None), None)
+                            if caller and target is not None:
+                                add_edge(caller, target, "radare2_analysis_graph")
+                for function in functions.values():
+                    if function.get("instructions"):
+                        function["instructions"] = sorted(set(function["instructions"]))
+        else:
+            for function in list(functions.values()):
+                address = function.get("address")
+                if address is None:
                     continue
-                target = next((_number(operation.get(key)) for key in ("jump", "ptr", "refptr")
-                               if _number(operation.get(key)) is not None), None)
-                callee = address_to_name.get(target)
-                if not callee or callee == function["name"]:
-                    continue
-                key = (function["name"], callee)
-                if key in edge_keys:
-                    continue
-                edge_keys.add(key)
-                edges.append({
-                    "caller": function["name"], "callee": callee,
-                    "kind": "native_call", "language": "native",
-                    "resolution": "radare2_direct_call",
-                })
-            if hints:
-                function["instructions"] = sorted(set(hints))
+                disassembly = _json(r2, f"pdfj @ {address}", {})
+                operations = disassembly.get("ops", []) if isinstance(disassembly, dict) else []
+                hints = []
+                for operation in operations:
+                    if not isinstance(operation, dict):
+                        continue
+                    text = str(operation.get("opcode") or operation.get("disasm") or "")
+                    lowered = text.lower()
+                    if any(marker in lowered for marker in (
+                        "registernatives", "jninativemethod", "callmethod",
+                        "getmethodid", "getstaticmethodid", "jnionload",
+                    )):
+                        hints.append(text)
+                    if operation.get("type") not in {"call", "rcall"} and not lowered.startswith(("call ", "bl ", "blx ")):
+                        continue
+                    target = next((_number(operation.get(key)) for key in ("jump", "ptr", "refptr")
+                                   if _number(operation.get(key)) is not None), None)
+                    if target is not None:
+                        add_edge(function["name"], target, "radare2_direct_call")
+                if hints:
+                    function["instructions"] = sorted(set(hints))
 
         report = {
             "schema_version": "1.0", "input": str(binary_path), "backend": "radare2",
