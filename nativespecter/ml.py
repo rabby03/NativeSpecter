@@ -20,7 +20,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from .graph import build_candidate_graph, build_source_sink_graph, build_unified_graph
-from .evidence import classify_sink_boundary, score_path_evidence, sink_semantics
+from .evidence import (classify_sink_boundary, classify_sink_device_egress,
+                       score_path_evidence, sink_semantics)
 
 try:  # Keep static-analysis-only installations lightweight.
     import torch
@@ -54,7 +55,7 @@ PATH_CATEGORICAL_FIELDS = (
 )
 NODE_NUMERIC_FIELDS = ("is_source", "is_sink", "is_external", "in_degree", "out_degree")
 PATH_NUMERIC_FIELDS = (
-    "length", "java_nodes", "native_nodes", "jni_boundaries", "data_leaves_app",
+    "length", "java_nodes", "native_nodes", "jni_boundaries", "data_leaves_device",
     "data_flow_candidate", "potential_exfiltration",
     "route_exact", "edge_ambiguity_count",
     "source_tree_nodes", "source_tree_edges", "source_tree_sinks",
@@ -448,9 +449,9 @@ class AnalysisFeatureEncoder:
             source_name = source.get("symbol") or source.get("api") or route[0]
             source_tree = tree_by_source.get(source_name, {})
             sink_semantic = sink_semantics(sink) or {}
-            inferred_leaves, _inferred_channel = classify_sink_boundary(sink)
-            if boundary.get("data_leaves_app") is not None:
-                inferred_leaves = boundary.get("data_leaves_app")
+            inferred_leaves, _inferred_channel = classify_sink_device_egress(sink)
+            if boundary.get("data_leaves_device") is not None:
+                inferred_leaves = boundary.get("data_leaves_device", inferred_leaves)
             inferred_exfiltration = (
                 flow.get("data_flow_supported") is True
                 and inferred_leaves is True
@@ -469,7 +470,7 @@ class AnalysisFeatureEncoder:
                 float(sum(language == "java" for language in languages)),
                 float(sum(language == "native" for language in languages)),
                 _number((path.get("alias_analysis", {}) or {}).get("jni_boundary_count")),
-                _number(boundary.get("data_leaves_app"), -1.0),
+                _number(boundary.get("data_leaves_device"), -1.0),
                 _number(flow.get("data_flow_candidate", flow.get("data_flow_supported"))),
                 _number(inferred_exfiltration),
                 _number(path.get("route_exact")),
@@ -737,9 +738,15 @@ def predict_analysis(model, analysis, encoder, threshold=0.5, device=None):
             presentation_confidence = "low"
         boundary_evidence = path.get("boundary_evidence", {}) or {}
         data_leaves_app = boundary_evidence.get("data_leaves_app")
+        data_leaves_device = boundary_evidence.get("data_leaves_device")
         if data_leaves_app is None:
             data_leaves_app, _inferred_channel = classify_sink_boundary(path.get("sink", {}) or {})
+        if data_leaves_device is None:
+            data_leaves_device, _ = classify_sink_device_egress(path.get("sink", {}) or {})
         threshold_crossed = bool(combined_probability >= threshold)
+        potential_exfiltration = bool(
+            data_leaves_device is True or evidence_score >= 80
+        )
         record = {
             "path_id": path.get("path_id", f"path_{index:04d}"),
             "model_probability": float(probability),
@@ -760,7 +767,9 @@ def predict_analysis(model, analysis, encoder, threshold=0.5, device=None):
             "boundary_evidence": {
                 **boundary_evidence,
                 "data_leaves_app": data_leaves_app,
+                "data_leaves_device": data_leaves_device,
             },
+            "potential_exfiltration": potential_exfiltration,
             "evidence_reasons": evidence_reasons,
             "sink_semantics": sink_semantics_record,
         }

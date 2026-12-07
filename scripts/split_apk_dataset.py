@@ -2,9 +2,9 @@
 """Create a leakage-safe train/validation/test split for Goodware/Malware APKs.
 
 The source dataset in this project uses SHA-256-like APK filenames. Files with
-the same key in both class directories are treated as label conflicts and are
-excluded by default. Use ``--include-conflicts`` to retain every file; matching
-hashes are kept in the same split so the same APK cannot cross train/test.
+the same content hash in both class directories are treated as label conflicts
+and are always excluded. The same content hash cannot cross train/validation/
+test or receive contradictory labels.
 The source dataset is never modified; the output uses relative symlinks by
 default to avoid duplicating many gigabytes of APKs.
 """
@@ -13,14 +13,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import os
 import random
-import re
 import shutil
 from pathlib import Path
-
-
-HASH_NAME = re.compile(r"^[0-9a-f]{64}$", re.IGNORECASE)
 
 
 def parse_args() -> argparse.Namespace:
@@ -35,6 +32,13 @@ def parse_args() -> argparse.Namespace:
         help="keep only the smallest usable APKs per label before splitting",
     )
     parser.add_argument(
+        "--exclude-manifest",
+        type=Path,
+        action="append",
+        default=None,
+        help="exclude sample keys already listed in a previous manifest; may be repeated",
+    )
+    parser.add_argument(
         "--copy",
         action="store_true",
         help="copy APKs instead of creating relative symlinks",
@@ -47,15 +51,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-conflicts",
         action="store_true",
-        help="retain APK hashes present in both labels; keep each hash in one split",
+        help="deprecated; conflicting APK hashes are always excluded",
     )
     return parser.parse_args()
 
 
 def key_for(path: Path) -> str:
-    """Use the dataset's hash filename as the global sample identity."""
-    stem = path.stem.lower()
-    return stem if HASH_NAME.fullmatch(stem) else str(path.resolve())
+    """Use the APK content hash as the global sample identity."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def allocate_counts(size: int) -> tuple[int, int, int]:
@@ -91,6 +98,16 @@ def main() -> int:
         raise SystemExit(f"Source directory does not exist: {source}")
     if args.max_per_class is not None and args.max_per_class < 1:
         raise SystemExit("--max-per-class must be at least 1")
+    excluded_keys: set[str] = set()
+    if args.exclude_manifest is not None:
+        for manifest in args.exclude_manifest:
+            if not manifest.is_file():
+                raise SystemExit(f"Exclude manifest does not exist: {manifest}")
+            with manifest.open(newline="", encoding="utf-8") as handle:
+                for row in csv.DictReader(handle):
+                    sample_key = row.get("sample_key")
+                    if sample_key:
+                        excluded_keys.add(sample_key)
     if output.exists():
         raise SystemExit(f"Output already exists; choose another path: {output}")
     if args.copy and args.move:
@@ -108,53 +125,26 @@ def main() -> int:
     assignments: list[tuple[str, Path, str, str]] = []
     conflicts = {key for key, entries in by_key.items() if {label for label, _ in entries} == set(labels)}
     if args.include_conflicts:
-        selected = {label: [] for label in labels}
-        for entries in by_key.values():
-            for label, path in entries:
-                selected[label].append((label, path))
+        print("Warning: --include-conflicts is deprecated; conflicts will be excluded.")
+    samples: dict[str, list[tuple[str, Path]]] = {label: [] for label in labels}
+    for key, entries in sorted(by_key.items()):
+        if key in conflicts:
+            continue
+        label, path = entries[0]
+        samples[label].append((key, path))
+    for label in labels:
+        paths = sorted(samples[label], key=lambda row: (row[1].stat().st_size, row[1].name.lower()))
+        paths = [row for row in paths if row[0] not in excluded_keys]
         if args.max_per_class is not None:
-            for label in labels:
-                selected[label].sort(key=lambda row: (row[1].stat().st_size, row[1].name.lower()))
-                selected[label] = selected[label][:args.max_per_class]
-        selected_keys = {key_for(path) for entries in selected.values() for _, path in entries}
-        groups = []
-        for key in sorted(selected_keys):
-            group = [(label, path) for label, path in sum(selected.values(), []) if key_for(path) == key]
-            if group:
-                groups.append((key, group))
-        rng.shuffle(groups)
-        targets = {label: dict(zip(("train", "validation", "test"), allocate_counts(len(selected[label])))) for label in labels}
-        current = {label: {split: 0 for split in ("train", "validation", "test")} for label in labels}
-        for key, group in groups:
-            split = max(
-                ("train", "validation", "test"),
-                key=lambda candidate: sum(
-                    max(0, targets[label][candidate] - current[label][candidate])
-                    for label, _ in group
-                ),
-            )
-            for label, path in group:
+            paths = paths[:args.max_per_class]
+        rng.shuffle(paths)
+        train_count, validation_count, test_count = allocate_counts(len(paths))
+        boundaries = (("train", train_count), ("validation", validation_count), ("test", test_count))
+        offset = 0
+        for split, count in boundaries:
+            for key, path in paths[offset : offset + count]:
                 assignments.append((split, path, label, key))
-                current[label][split] += 1
-    else:
-        samples: dict[str, list[Path]] = {label: [] for label in labels}
-        for key, entries in sorted(by_key.items()):
-            if key in conflicts:
-                continue
-            label, path = entries[0]
-            samples[label].append(path)
-        for label in labels:
-            paths = sorted(samples[label], key=lambda path: (path.stat().st_size, path.name.lower()))
-            if args.max_per_class is not None:
-                paths = paths[:args.max_per_class]
-            rng.shuffle(paths)
-            train_count, validation_count, test_count = allocate_counts(len(paths))
-            boundaries = (("train", train_count), ("validation", validation_count), ("test", test_count))
-            offset = 0
-            for split, count in boundaries:
-                for path in paths[offset : offset + count]:
-                    assignments.append((split, path, label, key_for(path)))
-                offset += count
+            offset += count
 
     for split, path, label, key in assignments:
         destination_dir = output / split / label
@@ -178,9 +168,11 @@ def main() -> int:
     print(f"Source: {source}")
     print(f"Output: {output}")
     print(f"Conflicting sample keys: {len(conflicts)}")
-    print("Conflict policy:", "included, grouped into one split" if args.include_conflicts else "excluded")
+    print("Conflict policy: excluded")
     if args.max_per_class is not None:
         print(f"Smallest APKs retained per label: {args.max_per_class}")
+    if args.exclude_manifest is not None:
+        print(f"Excluded sample keys from: {', '.join(map(str, args.exclude_manifest))}")
     for label in labels:
         label_assignments = [row for row in assignments if row[2] == label]
         counts = {split: sum(row[0] == split for row in label_assignments) for split in ("train", "validation", "test")}

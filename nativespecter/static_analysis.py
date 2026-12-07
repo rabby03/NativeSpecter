@@ -6,7 +6,8 @@ obfuscation, missing debug information, or a partially recovered native graph.
 """
 
 import re
-from .evidence import classify_sink_boundary, classify_sink_data_flow, sink_semantics
+from .evidence import (classify_sink_boundary, classify_sink_data_flow,
+                       classify_sink_device_egress, sink_semantics)
 
 
 LIFECYCLE = {
@@ -380,6 +381,7 @@ def annotate_paths(paths):
         flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(sink)
         semantic = sink_semantics(sink) or {}
         leaves_app, channel = classify_sink_boundary(sink)
+        leaves_device, _ = classify_sink_device_egress(sink)
         if semantic.get("role") == "connection_setup":
             leaves_app = "unknown"
             channel = "network_connection"
@@ -400,7 +402,7 @@ def annotate_paths(paths):
                                               ["source_to_sink_call_path",
                                                "sink_is_control_only"]),
                               "confidence": flow_confidence,
-                              "potential_exfiltration": flow_supported and leaves_app is True,
+                              "potential_exfiltration": leaves_device is True,
                               "potential_staging": flow_supported and leaves_app is not True,
                               "propagation": "heuristic_call_route",
                               "source_to_sink_steps": max(0, len(nodes) - 1),
@@ -409,6 +411,7 @@ def annotate_paths(paths):
         item["boundary_evidence"] = {
             **item.get("boundary_evidence", {}),
             "data_leaves_app": leaves_app,
+            "data_leaves_device": leaves_device,
             "channel": channel,
             "boundary_state": "confirmed_target" if leaves_app is True else "capability_only",
         }

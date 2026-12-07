@@ -1,4 +1,5 @@
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from .elf import inspect_elf
@@ -40,13 +41,18 @@ def analyze_library(binary_path, output_dir, use_ghidra=False, sample_label=None
     binary_path = Path(binary_path).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    timings = {}
+    started = time.perf_counter()
 
+    stage_started = time.perf_counter()
     elf = inspect_elf(binary_path)
+    timings["elf"] = round(time.perf_counter() - stage_started, 3)
     if write_evidence:
         write_json(elf, output_dir / "elf.json")
 
     native_data, native_error = None, None
     selected_backend = "elf_symbols_only"
+    stage_started = time.perf_counter()
     if use_ghidra:
         native_data, native_error = run_ghidra(
             binary_path, output_dir / "ghidra_graph.json", cache_dir=ghidra_cache,
@@ -61,6 +67,7 @@ def analyze_library(binary_path, output_dir, use_ghidra=False, sample_label=None
         )
         if native_data:
             selected_backend = "radare2"
+    timings["native_backend"] = round(time.perf_counter() - stage_started, 3)
 
     functions = native_data.get("functions", []) if native_data else []
     _annotate_function_locations(functions, binary_path, Path(binary_path).name, "native")
@@ -78,12 +85,14 @@ def analyze_library(binary_path, output_dir, use_ghidra=False, sample_label=None
         } for name in sorted(symbols)]
         _annotate_function_locations(functions, binary_path, Path(binary_path).name, "native")
     findings = detect_findings(functions, elf.get("imports", []), elf.get("exports", []))
+    stage_started = time.perf_counter()
     graph = build_call_graph(functions, edges, lightweight=fast)
     paths = minimal_source_sink_paths(candidate_source_sink_paths(
         graph, findings, cutoff=path_cutoff, max_paths=max_paths, minimal_only=True,
         require_data_exit=True, require_data_source=True, require_data_sink=True,
     ))
     paths = enrich_paths(paths)
+    timings["paths"] = round(time.perf_counter() - stage_started, 3)
     unified_graph = ({} if fast else
                      build_unified_graph(functions, edges, fallback_file=binary_path,
                                          fallback_container=binary_path.name))
@@ -113,6 +122,7 @@ def analyze_library(binary_path, output_dir, use_ghidra=False, sample_label=None
             "source_count": sum(f["kind"] == "source" for f in findings),
             "sink_count": sum(f["kind"] == "sink" for f in findings),
             "candidate_path_count": len(paths),
+            "timings_seconds": {**timings, "total": round(time.perf_counter() - started, 3)},
         },
         "limitations": [
             "Symbol matches are candidates and do not establish malicious behavior.",
@@ -137,12 +147,18 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
     apk_path = Path(apk_path).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    timings = {}
+    started = time.perf_counter()
     cache_root = shared_cache_dir(output_dir)
+    stage_started = time.perf_counter()
     libraries = extract_native_libraries(apk_path, output_dir, cache_dir=cache_root)
+    timings["extract_native"] = round(time.perf_counter() - stage_started, 3)
+    stage_started = time.perf_counter()
     java_data, java_path = analyze_dex(
         apk_path, output_dir, cache_dir=cache_root / "java",
         write_output=not fast,
     )
+    timings["dex"] = round(time.perf_counter() - stage_started, 3)
 
     functions = list(java_data.get("functions", []))
     _annotate_function_locations(functions, apk_path, "classes.dex", "java")
@@ -163,12 +179,14 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
             native_cache=native_cache,
         )[0]
 
+    native_stage_started = time.perf_counter()
     if len(libraries) > 1 and (workers or 0) != 1:
         default_workers = min(len(libraries), max(1, int(os.environ.get("NATIVESPECTER_WORKERS", "2"))))
         with ThreadPoolExecutor(max_workers=workers or default_workers) as pool:
             native_reports = list(pool.map(analyze_native, libraries))
     else:
         native_reports = [analyze_native(library) for library in libraries]
+    timings["native_libraries_wall"] = round(time.perf_counter() - native_stage_started, 3)
 
     for library, report in zip(libraries, native_reports):
         library_name = Path(library).name
@@ -205,6 +223,10 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
             finding["container"] = library_name
             finding.pop("abi", None)
             findings.append(finding)
+    timings["native_libraries"] = round(
+        sum(report.get("statistics", {}).get("timings_seconds", {}).get("total", 0)
+            for report in native_reports), 3
+    )
 
     # Add explicit Java -> native edges for conventional JNI exports.  This
     # makes the cross-language boundary visible to graph consumers.
@@ -215,6 +237,7 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
     jni_edges = bridge_edges(jni)
     edges.extend(jni_edges)
 
+    stage_started = time.perf_counter()
     graph = build_call_graph(functions, edges, lightweight=fast)
     paths = minimal_source_sink_paths(candidate_source_sink_paths(
         graph, findings, cutoff=path_cutoff, max_paths=max_paths, minimal_only=True,
@@ -226,6 +249,7 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
         {"permissions": java_data.get("permissions", []),
          "components": java_data.get("manifest", {}).get("components", [])},
     )
+    timings["graph_and_paths"] = round(time.perf_counter() - stage_started, 3)
     static_features = {}
     unified_graph = ({} if fast else
                      build_unified_graph(functions, edges, fallback_file=apk_path,
@@ -263,6 +287,7 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
             "source_count": sum(f["kind"] == "source" for f in findings),
             "sink_count": sum(f["kind"] == "sink" for f in findings),
             "candidate_path_count": len(paths),
+            "timings_seconds": {**timings, "total": round(time.perf_counter() - started, 3)},
         },
         "limitations": [
             "Paths are call-graph candidates and do not prove byte-level taint flow.",
@@ -300,9 +325,9 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
             "classification": "potential_malicious_activity",
             "paths": suspicious_paths,
         }
-        write_dot(suspicious_graph, output_dir / "modular" / "graphs" / "suspicous_source_to_sink.dot")
+        write_dot(suspicious_graph, output_dir / "modular" / "graphs" / "suspicious_source_to_sink.dot")
         try:
-            write_html(suspicious_graph, output_dir / "modular" / "graphs" / "suspicous_source_to_sink.html")
+            write_html(suspicious_graph, output_dir / "modular" / "graphs" / "suspicious_source_to_sink.html")
         except RuntimeError:
             pass
     if not fast:

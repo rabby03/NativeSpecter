@@ -263,6 +263,22 @@ def classify_sink_boundary(sink):
     return False, "unknown"
 
 
+def classify_sink_device_egress(sink):
+    """Return whether a sink explicitly carries data off the device.
+
+    Leaving the app is not equivalent to leaving the device: IPC, exported
+    components, shared storage, and clipboard transfers can all remain on the
+    same device.  Only channels that represent a physical/network destination
+    are treated as confirmed device egress.
+    """
+    leaves_app, channel = classify_sink_boundary(sink)
+    if leaves_app is not True:
+        return False, channel
+    return channel in {
+        "network_output", "telephony_or_messaging", "bluetooth_nfc_usb",
+    }, channel
+
+
 def classify_sink_data_flow(sink):
     """Classify whether a sink can carry, store, forward, or transmit data."""
     text = " ".join(str(sink.get(key, "")) for key in (
@@ -343,6 +359,9 @@ def score_path_evidence(path):
     reasons = []
 
     leaves_app = boundary.get("data_leaves_app")
+    leaves_device = boundary.get("data_leaves_device")
+    if leaves_device is None:
+        leaves_device, _ = classify_sink_device_egress(sink)
     channel = boundary.get("channel")
     if leaves_app is None:
         if sink_semantic.get("role") in {"external_component_delivery", "external_delivery"}:
@@ -353,7 +372,10 @@ def score_path_evidence(path):
     flow_supported = flow.get("data_flow_supported")
     if flow_supported is None:
         flow_supported, _, _ = classify_sink_data_flow(sink)
-    if leaves_app is True and flow.get("data_flow_supported") is True:
+    if leaves_device is True:
+        score += 30
+        reasons.append("confirmed_device_egress")
+    elif leaves_app is True and flow.get("data_flow_supported") is True:
         score += 30
         reasons.append("confirmed_external_boundary_candidate")
     elif leaves_app is True:
@@ -363,14 +385,17 @@ def score_path_evidence(path):
         score -= 15
         reasons.append("sink_stays_in_app")
 
-    if flow_supported and leaves_app is True:
+    if flow_supported and leaves_device is True:
+        score += 25
+        reasons.append("data_bearing_device_egress")
+    elif flow_supported and leaves_app is True:
         score += 25
         reasons.append("data_bearing_external_sink")
     elif flow_supported:
         score += 5 if leaves_app is False else 10
         reasons.append("internal_data_staging" if leaves_app is False else "uncertain_boundary_capability")
 
-    if flow.get("potential_exfiltration") is True and flow_supported and leaves_app is True:
+    if flow.get("potential_exfiltration") is True and flow_supported and leaves_device is True:
         score += 15
         reasons.append("potential_exfiltration")
     # A catalog parameter name is not an observed value.  Require an
@@ -543,6 +568,7 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
             or sink_symbol in {"ssl_connect", "getaddrinfo"}
         )
         external_sink, external_channel = classify_sink_boundary(sink)
+        leaves_device, _ = classify_sink_device_egress(sink)
         external_components = [
             c for c in manifest.get("components", [])
             if c.get("exported") is True
@@ -605,6 +631,7 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
             "category": sink_category,
             "boundary": sink.get("boundary"),
             "data_leaves_app": leaves_app,
+            "data_leaves_device": leaves_device,
             "file_names": [s for s in strings if "." in s or "/" in s],
             "urls": urls,
             "broadcast_actions": [s for s in strings if "." in s and " " not in s],
@@ -625,7 +652,7 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
                 "sink_is_control_only",
             ]),
             "confidence": flow_confidence,
-            "potential_exfiltration": flow_supported and leaves_app is True,
+            "potential_exfiltration": leaves_device is True,
             "potential_staging": flow_supported and leaves_app is not True,
             "source_value": None,
             # Catalog taint metadata describes a possible parameter, not a
@@ -641,6 +668,7 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
         }
         item["boundary_evidence"] = {
             "data_leaves_app": leaves_app,
+            "data_leaves_device": leaves_device,
             "channel": channel,
             "boundary_state": (
                 "confirmed_target" if (

@@ -63,11 +63,43 @@ def samples_for(root, limit):
     return result
 
 
+def safe_split_items(dataset):
+    """Return split items after rejecting duplicate or conflicting APK hashes.
+
+    Existing split directories may have been produced by an older splitter.
+    Validate content hashes here as a second line of defense so the trainer
+    cannot learn contradictory labels or evaluate an APK seen in training.
+    """
+    locations = {}
+    for split in ("train", "validation", "test"):
+        split_root = dataset / split
+        for label, apk in samples_for(split_root, None):
+            key = apk_hash(apk)
+            locations.setdefault(key, []).append((split, label, apk))
+
+    invalid = {
+        key for key, entries in locations.items()
+        if len({split for split, _label, _apk in entries}) > 1
+        or len({label for _split, label, _apk in entries}) > 1
+    }
+    selected = {split: [] for split in ("train", "validation", "test")}
+    seen = set()
+    for key in sorted(locations):
+        if key in invalid or key in seen:
+            continue
+        split, label, apk = locations[key][0]
+        selected[split].append((label, apk))
+        seen.add(key)
+    if invalid:
+        print(
+            f"[skip] rejected {len(invalid)} duplicate/conflicting APK hashes from existing splits",
+            file=sys.stderr,
+        )
+    return selected
+
+
 def apk_hash(apk):
-    """Use the dataset hash filename, or calculate one for arbitrary APKs."""
-    stem = apk.stem.lower()
-    if len(stem) == 64 and all(char in "0123456789abcdef" for char in stem):
-        return stem
+    """Return the APK content hash, independent of its filename."""
     digest = hashlib.sha256()
     with apk.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -116,9 +148,7 @@ def cached_split_records(analysis_root, split, limit):
                 source_stem = Path(analysis.get("input", "")).stem.lower()
                 if len(source_stem) == 64 and all(char in "0123456789abcdef" for char in source_stem):
                     record_hash(analysis_root.parent, "zero_candidate", source_stem, label)
-                if label == "malicious":
-                    print(f"[skip] cached zero candidate paths: {path}")
-                    continue
+                print(f"[keep] cached zero candidate paths: {path}")
             records.append(analysis)
     return records
 
@@ -149,7 +179,7 @@ def prepare_split(source, split, analysis_root, limit, max_paths, path_cutoff, g
                   selected=None, timeout=0, workers=8, no_apk=False):
     records = []
     items = [] if no_apk else (selected if selected is not None else samples_for(source, limit))
-    if not items:
+    if selected is None and not items:
         cached = cached_split_records(analysis_root, split, limit)
         if cached:
             print(f"[cache] using {len(cached)} previously processed {split} analyses")
@@ -192,16 +222,10 @@ def prepare_split(source, split, analysis_root, limit, max_paths, path_cutoff, g
                 candidate_count = len(analysis.get("candidate_paths", []) or [])
             if candidate_count == 0:
                 record_skip(log_dir, "zero_candidate", apk, label)
-                # A benign APK commonly has no suspicious source-to-sink
-                # route. Keep it as a negative training example; otherwise a
-                # dataset containing only zero-candidate goodware can appear
-                # to have no usable training samples. Zero-candidate malware
-                # remains excluded because it provides no positive evidence
-                # for the path classifier.
-                if label == "malicious":
-                    print(f"[skip] zero candidate paths: {apk}")
-                    continue
-                print(f"[keep] zero candidate paths (benign): {apk}")
+                # Keep the analysis as a graph-level labeled example even
+                # when no source-to-sink route was found. The hash remains
+                # recorded above for audit/review and later enrichment.
+                print(f"[keep] zero candidate paths ({label}): {apk}")
             records.append(analysis)
         except TimeoutError as exc:
             record_skip(log_dir, "timeout", apk, label)
@@ -258,6 +282,19 @@ def classification_metrics(rows, threshold):
     }
 
 
+def print_metrics(name, metrics):
+    """Print the complete evaluation matrix in a stable, readable format."""
+    print(
+        f"{name}: count={metrics['count']} accuracy={metrics['accuracy']:.4f} "
+        f"precision={metrics['precision']:.4f} recall={metrics['recall']:.4f} "
+        f"f1={metrics['f1']:.4f} specificity={metrics['specificity']:.4f} "
+        f"balanced_accuracy={metrics['balanced_accuracy']:.4f} "
+        f"tp={metrics['true_positive']} tn={metrics['true_negative']} "
+        f"fp={metrics['false_positive']} fn={metrics['false_negative']} "
+        f"threshold={metrics['threshold']:.2f}"
+    )
+
+
 def evaluate(model, encoder, analyses, threshold, device):
     rows = []
     for analysis in analyses:
@@ -290,7 +327,10 @@ def main():
     parser.add_argument("--dataset", type=Path, default=Path("dataset"))
     parser.add_argument("--output-dir", type=Path, default=Path(".nativespecter"))
     parser.add_argument("--analysis-dir", type=Path, default=None)
-    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument(
+        "--epochs", "--epoch", dest="epochs", type=int, default=10,
+        help="number of epochs to run; --epoch is an alias",
+    )
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--hidden-size", type=int, default=64)
     parser.add_argument("--graph-layers", type=int, default=2)
@@ -313,8 +353,12 @@ def main():
         help="native-library workers used while analyzing each APK",
     )
     parser.add_argument("--threshold", type=float, default=0.5)
-    parser.add_argument("--patience", type=int, default=3)
-    parser.add_argument("--min-delta", type=float, default=1e-4)
+    parser.add_argument(
+        "--patience", type=int, default=3, help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
+        "--min-delta", type=float, default=1e-4, help=argparse.SUPPRESS,
+    )
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--device", default="cpu")
     parser.add_argument(
@@ -326,6 +370,8 @@ def main():
         help="disable replay of cached previous training analyses during continual learning",
     )
     args = parser.parse_args()
+    if args.epochs < 1:
+        raise SystemExit("--epochs/--epoch must be at least 1")
     if args.analysis_workers < 1:
         raise SystemExit("--analysis-workers must be at least 1")
     random.seed(args.seed)
@@ -349,9 +395,10 @@ def main():
         ):
             (args.output_dir / filename).write_text("", encoding="utf-8")
     if has_splits:
-        train_items = None
-        validation_items = None
-        test_items = None
+        safe_items = safe_split_items(dataset)
+        train_items = safe_items["train"]
+        validation_items = safe_items["validation"]
+        test_items = safe_items["test"]
     else:
         # A flat dataset uses disjoint validation and test sets: 10% for
         # validation and 5% for testing from each class.
@@ -437,10 +484,10 @@ def main():
     best_state = None
     best_score = float("-inf")
     best_threshold = args.threshold
-    stale_epochs = 0
     model.train()
     completed_epochs = 0
-    for epoch in range(1, args.epochs + 1):
+    for local_epoch in range(1, args.epochs + 1):
+        epoch = starting_epoch + local_epoch
         order = list(range(len(encoded)))
         random.shuffle(order)
         losses = []
@@ -465,17 +512,10 @@ def main():
                 best_score = score
                 best_threshold = epoch_threshold
                 best_state = copy.deepcopy(model.state_dict())
-                stale_epochs = 0
-            else:
-                stale_epochs += 1
-                if stale_epochs >= args.patience:
-                    print(f"early_stop=epoch_{epoch}")
-                    completed_epochs = epoch
-                    break
             model.train()
         else:
             print(f"epoch={epoch} loss={mean_loss:.6f}")
-        completed_epochs = epoch
+        completed_epochs = local_epoch
 
     if best_state is not None:
         model.load_state_dict(best_state)
@@ -512,7 +552,7 @@ def main():
             metrics, rows = evaluate(model, encoder, records, best_threshold, args.device)
             result[name] = metrics
             (args.output_dir / f"{name}-predictions.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            print(f"{name}: accuracy={metrics['accuracy']:.4f} count={metrics['count']}")
+            print_metrics(name, metrics)
     (args.output_dir / "training-report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f"saved model: {model_path}")
     print(f"saved report: {args.output_dir / 'training-report.json'}")

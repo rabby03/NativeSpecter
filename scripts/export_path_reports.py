@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from nativespecter.inventory import load_inventory
-from nativespecter.evidence import classify_sink_boundary
+from nativespecter.evidence import classify_sink_boundary, classify_sink_device_egress
 
 
 def main():
@@ -45,8 +45,13 @@ def main():
         leaves_app = boundary.get("data_leaves_app")
         if leaves_app is None:
             leaves_app, _ = classify_sink_boundary(sink)
+        leaves_device = boundary.get("data_leaves_device")
+        if leaves_device is None:
+            leaves_device, _ = classify_sink_device_egress(sink)
         inferred_exfiltration = (
-            evidence.get("data_flow_supported") is True and leaves_app is True
+            leaves_device is True
+            or (isinstance(item.get("evidence_score"), (int, float))
+                and item.get("evidence_score") >= 80)
         )
         paths.append({
             "path_id": item.get("path_id"),
@@ -71,6 +76,7 @@ def main():
                 "description": sink.get("description") or original_path.get("sink", {}).get("description") or sink_catalog.get("description"),
             },
             "data_leaves_app": leaves_app,
+            "data_leaves_device": leaves_device,
             "channel": boundary.get("channel"),
             "boundary_state": boundary.get("boundary_state"),
             "sink_semantics": item.get("sink_semantics", {}),
@@ -78,7 +84,6 @@ def main():
             "potential_exfiltration": inferred_exfiltration,
             "data_flow_candidate": evidence.get("data_flow_candidate"),
             "evidence_level": evidence.get("evidence_level"),
-            "proof_level": evidence.get("proof_level"),
         })
 
     report = {
@@ -88,7 +93,7 @@ def main():
         "candidate_path_count": prediction.get("candidate_path_count", len(paths)),
         "model_malicious_path_count": sum(path["model_malicious"] for path in paths),
         "paths": paths,
-        "note": "These are static candidate routes; data_leaves_app indicates inferred boundary behavior, not runtime proof.",
+        "note": "These are static candidate routes; data_leaves_device is explicit egress evidence, otherwise evidence_score >= 80 marks potential exfiltration.",
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

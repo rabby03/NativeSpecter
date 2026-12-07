@@ -145,13 +145,13 @@ Candidate paths are restricted to routes whose source can plausibly provide
 data and whose sink is classified as an external data exit or exfiltration
 channel. Entry points, process/timing controls, and generic memory-copy
 helpers remain in the complete findings report but do not create candidate
-routes. Use `--max-paths N` only when you want an explicit output limit;
-without it, all semantic matches are retained.
+routes. The CLI defaults to at most 500 paths while keeping hop search
+unlimited. Set `--path-cutoff N` when a bounded search is preferred. Use
+`--unbounded-paths` when the 500-path limit should also be removed.
 Both fast and full modes select the shortest deterministic route for each
 matching source/sink pair. Fast mode reduces report detail and instruction
-payloads; it does not change route selection. Candidate-path search has no
-default hop cutoff, so long routes are retained. Use `--path-cutoff N` only
-when an explicit search bound is required.
+payloads; it does not change route selection. Direct Python API callers can
+still pass `None` for either limit when they require unbounded search.
 
 To inspect the emitted routes grouped by sink behavior category:
 
@@ -242,8 +242,8 @@ nativespecter graph ./results/modular/analysis/analysis.json --format dot --out 
 
 Candidate paths are limited to sinks classified as external data exits or
 exfiltration channels. Both fast and full modes select one shortest
-deterministic route per matching pair. Set an analysis limit explicitly only
-when needed:
+deterministic route per matching pair. The CLI uses a path-count limit by
+default while hop search remains unlimited:
 
 ```bash
 nativespecter analyze ./app.apk --fast --max-paths 100 --out ./results
@@ -388,6 +388,13 @@ The complete training pipeline uses `dataset/Goodware` and `dataset/Malware` by
 default. It creates deterministic train/validation/test splits when the input
 dataset is flat, caches APK analyses, and writes the checkpoint and evaluation
 reports under `.nativespecter/`:
+
+For every APK, training runs the compact static-analysis path (`fast=True`),
+without Ghidra or visualization generation. The per-sample data retained for
+training is limited to `modular/analysis/analysis.json`,
+`modular/findings/source_sink.json`, and `modular/training/labels.json`.
+Reusable native-library and DEX caches are kept separately under `.cache/` so
+the APK does not need to be fully reprocessed on a resumed run.
 
 The research pipelines use the default lightweight native backend and do not
 require Ghidra.

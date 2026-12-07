@@ -144,11 +144,11 @@ def analyze_dex(apk_path, output_dir, cache_dir=None, write_output=True):
             if write_output:
                 output_path.parent.mkdir(parents=True, exist_ok=True)
                 with output_path.open("w", encoding="utf-8") as stream:
-                    json.dump(result, stream, indent=2)
+                    json.dump(result, stream, separators=(",", ":"))
                 shutil.copy2(output_path, temporary)
             else:
                 with temporary.open("w", encoding="utf-8") as stream:
-                    json.dump(result, stream, indent=2)
+                    json.dump(result, stream, separators=(",", ":"))
             os.replace(temporary, cache_path)
         finally:
             temporary.unlink(missing_ok=True)

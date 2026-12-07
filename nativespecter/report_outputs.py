@@ -273,9 +273,30 @@ def _boundary_record(finding, manifest):
     feasible, channel = classify_sink_boundary(finding)
     semantic = sink_semantics(finding) or {}
     if semantic.get("role") in {"external_component_delivery", "external_delivery"}:
-        feasible = True if finding.get("target_exported") is True else "unknown"
+        exported = finding.get("target_exported")
+        if exported is None:
+            target = finding.get("target_component") or finding.get("target_class")
+            exported = any(
+                component.get("name") == target
+                and component.get("exported") is True
+                for component in (manifest or {}).get("components", [])
+                if isinstance(component, dict)
+            )
+        feasible = True if exported is True else "unknown"
     elif channel == "exported_broadcast_or_component":
-        feasible = True if finding.get("target_exported") is True else "unknown"
+        exported = finding.get("target_exported")
+        if exported is None:
+            target = finding.get("target_component") or finding.get("target_class")
+            exported = any(
+                component.get("name") == target
+                and component.get("exported") is True
+                for component in (manifest or {}).get("components", [])
+                if isinstance(component, dict)
+            )
+        feasible = True if exported is True else "unknown"
+    leaves_device = channel in {
+        "network_output", "telephony_or_messaging", "bluetooth_nfc_usb",
+    } and feasible is True
     state = (
         "confirmed_target" if feasible is True and semantic.get("role") in {"external_component_delivery", "external_delivery"}
         else "confirmed_operation" if feasible is True
@@ -285,7 +306,8 @@ def _boundary_record(finding, manifest):
     return {
         "api": finding.get("api"), "symbol": finding.get("symbol"),
         "category": finding.get("category"), "boundary": finding.get("boundary"),
-        "data_leaves_app": feasible, "channel": channel,
+        "data_leaves_app": feasible, "data_leaves_device": leaves_device,
+        "channel": channel,
         "sink_semantics": semantic, "boundary_state": state,
     }
 
@@ -366,11 +388,12 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
         }))
     advanced = result.get("advanced_static", {})
     if not compact:
+        _write_json(analysis_dir / "lifecycle.json",
+                    result.get("static_features", {}).get("lifecycle", {}))
+        _write_json(analysis_dir / "icc.json",
+                    result.get("static_features", {}).get("icc", {}))
         _write_json(analysis_dir / "ir.json", advanced.get("ir", {}))
         _write_json(analysis_dir / "points_to.json", advanced.get("points_to", {}))
-        (analysis_dir / "icc_resolution.json").unlink(missing_ok=True)
-        (analysis_dir / "intent_extras_resolution.json").unlink(missing_ok=True)
-        (analysis_dir / "lifecycle_resolution.json").unlink(missing_ok=True)
         _write_json(analysis_dir / "reflection_resolution.json", advanced.get("reflection_resolution", {}))
         _write_json(analysis_dir / "dynamic_loading_resolution.json",
                     advanced.get("dynamic_loading_resolution", {}))
@@ -413,6 +436,7 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
         "schema_version": "0.1", "input": result.get("input"),
         "statistics": statistics, "candidate_path_count": len(paths),
         "external_boundary_count": sum(1 for x in boundary_records if x["data_leaves_app"] is True),
+        "device_egress_count": sum(1 for x in boundary_records if x["data_leaves_device"] is True),
         "error_count": len(errors), "backend": result.get("backend"),
     })
     _write_json(core_dir / "provenance.json", {
@@ -452,11 +476,6 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
             "bridges": [], "unresolved": [],
         }))
         _write_json(analysis_dir / "registered_jni.json", advanced.get("registered_jni", {}))
-        (analysis_dir / "lifecycle.json").unlink(missing_ok=True)
-        (analysis_dir / "icc.json").unlink(missing_ok=True)
-        (analysis_dir / "icc_resolution.json").unlink(missing_ok=True)
-        (analysis_dir / "intent_extras_resolution.json").unlink(missing_ok=True)
-        (analysis_dir / "lifecycle_resolution.json").unlink(missing_ok=True)
         _write_json(analysis_dir / "ir.json", advanced.get("ir", {}))
         _write_json(analysis_dir / "points_to.json", advanced.get("points_to", {}))
         _write_json(analysis_dir / "reflection_resolution.json", advanced.get("reflection_resolution", {}))
@@ -483,8 +502,7 @@ def write_extended_outputs(result, output_dir, native_reports=None, compact=Fals
     if not compact:
         files = ["functions.json", "edges.json", "paths.json", "jni.json",
                  "registered_jni.json", "lifecycle.json", "icc.json",
-                 "icc_resolution.json", "intent_extras_resolution.json",
-                 "lifecycle_resolution.json", "ir.json", "points_to.json",
+                 "ir.json", "points_to.json",
                  "reflection_resolution.json", "dynamic_loading_resolution.json",
                  "native_operations.json", "android_context.json", "flow.json",
                  "labels.json"]

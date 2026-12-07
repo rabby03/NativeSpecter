@@ -162,6 +162,7 @@ def _path_features(path, nodes_by_id):
         "source_role": _semantic_role(source, "source", channel),
         "sink_role": _semantic_role(sink, "sink", channel),
         "data_leaves_app": boundary.get("data_leaves_app", "unknown"),
+        "data_leaves_device": boundary.get("data_leaves_device", "unknown"),
         "static_flow_candidate": data_flow.get("data_flow_candidate", data_flow.get("data_flow_supported", False)),
         "flow_status": data_flow.get("flow_status", path.get("flow_status", "unknown")),
         "proof_level": data_flow.get("proof_level", "call_path"),
@@ -169,7 +170,7 @@ def _path_features(path, nodes_by_id):
         "confidence": data_flow.get("confidence", "unknown"),
         "potential_exfiltration": (
             data_flow.get("data_flow_supported") is True
-            and boundary.get("data_leaves_app") is True
+            and boundary.get("data_leaves_device") is True
         ),
         "byte_flow_detected": data_flow.get("byte_flow_detected", False),
     }

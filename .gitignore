@@ -22,7 +22,9 @@ outputs/
 # Generated research data and model artifacts
 dataset_split*/
 research-run/
+research-run*/
 detector-output/
+ridmik-detection/
 *.pt
 *.pth
 *.ckpt

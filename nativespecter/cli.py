@@ -31,12 +31,16 @@ def main():
     )
     p.add_argument("--workers", type=int, help="Parallel native ABI workers for APK analysis")
     p.add_argument(
-        "--max-paths", type=int,
-        help="Optional maximum candidate paths to emit; omit to keep all semantic matches",
+        "--max-paths", type=int, default=500,
+        help="Maximum candidate paths to emit (default: 500)",
     )
     p.add_argument(
         "--path-cutoff", type=int, default=None,
-        help="Optional maximum call-graph hops; default is unlimited",
+        help="Optional maximum call-graph hops to search (default: unlimited)",
+    )
+    p.add_argument(
+        "--unbounded-paths", action="store_true",
+        help="Disable the default path-count limit (hop search is already unlimited)",
     )
     p.add_argument(
         "--set-label",
@@ -93,6 +97,9 @@ def main():
     p.add_argument("--device", default="cpu")
 
     args = parser.parse_args()
+    if args.command == "analyze" and args.unbounded_paths:
+        args.max_paths = None
+        args.path_cutoff = None
 
     if args.command == "inspect":
         print(json.dumps(inspect_elf(args.elf), indent=2))
@@ -120,6 +127,11 @@ def main():
             print(f"    Functions={stats['function_count']} Edges={stats['edge_count']} "
                   f"Sources={stats['source_count']} Sinks={stats['sink_count']} "
                   f"CandidatePaths={stats.get('candidate_path_count', 0)}")
+            if stats.get("timings_seconds"):
+                timing = stats["timings_seconds"]
+                print("    Timing=" + ", ".join(
+                    f"{key}={value:.3f}s" for key, value in timing.items()
+                ))
             return
         else:
             libraries = [str(input_path)]
@@ -138,6 +150,11 @@ def main():
             print(f"    Functions={stats['function_count']} Edges={stats['edge_count']} "
                   f"Sources={stats['source_count']} Sinks={stats['sink_count']} "
                   f"CandidatePaths={stats['candidate_path_count']}")
+            if stats.get("timings_seconds"):
+                timing = stats["timings_seconds"]
+                print("    Timing=" + ", ".join(
+                    f"{key}={value:.3f}s" for key, value in timing.items()
+                ))
         return
 
     if args.command == "inventory":

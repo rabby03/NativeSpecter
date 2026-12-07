@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .inventory import load_inventory
+from .evidence import classify_sink_device_egress
 
 
 def write_path_report(analysis, prediction, output):
@@ -29,9 +30,13 @@ def write_path_report(analysis, prediction, output):
         sink_original = original.get(tuple(item.get("nodes", [])), {}).get("sink", {})
         source_info = catalog.get(source.get("api"), {})
         sink_info = catalog.get(sink.get("api"), {})
+        evidence_score = item.get("evidence_score")
+        data_leaves_device = boundary.get("data_leaves_device")
+        if data_leaves_device is None:
+            data_leaves_device, _ = classify_sink_device_egress(sink)
         inferred_exfiltration = (
-            evidence.get("data_flow_supported") is True
-            and boundary.get("data_leaves_app") is True
+            data_leaves_device is True
+            or (isinstance(evidence_score, (int, float)) and evidence_score >= 80)
         )
         paths.append({
             "path_id": item.get("path_id"),
@@ -62,6 +67,7 @@ def write_path_report(analysis, prediction, output):
                 or sink_info.get("description"),
             },
             "data_leaves_app": boundary.get("data_leaves_app"),
+            "data_leaves_device": data_leaves_device,
             "channel": boundary.get("channel"),
             "boundary_state": boundary.get("boundary_state"),
             "sink_semantics": item.get("sink_semantics", {}),
@@ -79,7 +85,7 @@ def write_path_report(analysis, prediction, output):
         "paths": paths,
         "candidate_graph": prediction.get("candidate_graph", analysis.get("candidate_graph", {})),
         "source_sink_graph": prediction.get("source_sink_graph", analysis.get("source_sink_graph", {})),
-        "note": "Static candidate routes are model evidence; data_leaves_app is not runtime proof.",
+        "note": "Static candidate routes are model evidence; data_leaves_device is explicit egress evidence, otherwise evidence_score >= 80 marks potential exfiltration.",
     }
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)

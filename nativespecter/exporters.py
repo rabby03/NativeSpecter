@@ -68,7 +68,7 @@ def compact_candidate_path(path):
         "sink_arguments", "unresolved_reasons", "flow_basis",
     ))
     compact_boundary = _compact_record(
-        boundary, ("data_leaves_app", "channel", "boundary_state")
+        boundary, ("data_leaves_app", "data_leaves_device", "channel", "boundary_state")
     )
     external_components = boundary.get("external_components", [])
     if isinstance(external_components, list):
@@ -257,7 +257,8 @@ def _graph_for_result(result):
             sinks.add(sink)
         for node in nodes:
             graph.add_node(node)
-        graph.add_edges_from(zip(nodes, nodes[1:]))
+        for caller, callee in zip(nodes, nodes[1:]):
+            graph.add_edge(caller, callee)
     return graph, sources, sinks
 
 def write_json(result, output_path, compact=False):

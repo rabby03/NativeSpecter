@@ -32,6 +32,7 @@ def build_explanation_prompt(analysis, prediction, max_paths=5):
             "boundary": path.get("boundary"),
             "channel": boundary.get("channel"),
             "data_leaves_app": boundary.get("data_leaves_app"),
+            "data_leaves_device": boundary.get("data_leaves_device"),
             "unresolved_reasons": flow.get("unresolved_reasons", []),
         })
     evidence = {
