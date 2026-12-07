@@ -345,8 +345,8 @@ def main():
     )
     parser.add_argument("--path-cutoff", type=int, default=None)
     parser.add_argument(
-        "--sample-timeout", type=float, default=900,
-        help="maximum seconds per APK analysis; 0 disables timeout",
+        "--sample-timeout", type=float, default=180,
+        help="maximum seconds per APK analysis (default: 180); 0 disables timeout",
     )
     parser.add_argument(
         "--analysis-workers", type=int, default=8,

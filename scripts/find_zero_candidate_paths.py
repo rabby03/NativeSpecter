@@ -24,7 +24,7 @@ def parse_args():
     parser.add_argument("--out", type=Path, default=Path("zero-path-analyses"))
     parser.add_argument("--report", type=Path, default=Path("zero-candidate-paths.txt"))
     parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument("--timeout", type=int, default=300, help="Seconds per APK")
+    parser.add_argument("--timeout", type=int, default=180, help="Seconds per APK (default: 180)")
     parser.add_argument(
         "--no-resume",
         action="store_true",
