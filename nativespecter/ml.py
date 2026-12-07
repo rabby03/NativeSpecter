@@ -16,12 +16,14 @@ model can consume the repository's JSON reports directly.
 from __future__ import annotations
 
 import json
+import math
 from collections import defaultdict
 from pathlib import Path
 
 from .graph import build_candidate_graph, build_source_sink_graph, build_unified_graph
 from .evidence import (classify_sink_boundary, classify_sink_device_egress,
-                       score_path_evidence, sink_semantics)
+                       score_path_evidence, sink_semantics,
+                       validate_candidate_path)
 
 try:  # Keep static-analysis-only installations lightweight.
     import torch
@@ -89,6 +91,11 @@ def _number(value, default=0.0):
         return float(default)
 
 
+def _count_feature(value):
+    """Bound non-negative graph-size counts while preserving binary features."""
+    return math.log1p(max(0.0, _number(value)))
+
+
 def _binary_label(value):
     """Convert reviewed sample/path labels to 0/1; unknown stays ``None``."""
     if isinstance(value, bool):
@@ -132,10 +139,20 @@ def _path_label(path):
 
 def _node_name(node):
     if isinstance(node, str):
-        return node
+        return _training_symbol(node)
     if isinstance(node, dict):
-        return node.get("id") or node.get("name") or node.get("function") or node.get("symbol")
+        value = node.get("id") or node.get("name") or node.get("function") or node.get("symbol")
+        return _training_symbol(value)
     return None
+
+
+def _training_symbol(value):
+    """Use the native function name, excluding its library qualifier."""
+    value = str(value or "")
+    library, function = value.split(":", 1) if ":" in value else ("", value)
+    if library.lower().endswith(".so") and function:
+        return function
+    return value
 
 
 def _node_language(name, node):
@@ -158,6 +175,13 @@ def _analysis_graph_parts(analysis):
     so the final fallback creates a compact evidence graph from candidate
     paths and findings and marks its quality accordingly.
     """
+    behavior = analysis.get("behavior_subgraph")
+    if isinstance(behavior, dict) and behavior.get("nodes"):
+        # Train/infer on the focused behavior slice; retain the full graph in
+        # the report for context and explanation.
+        return ([dict(item) for item in behavior.get("nodes", []) if isinstance(item, dict)],
+                [dict(item) for item in behavior.get("edges", []) if isinstance(item, dict)],
+                "behavior_heterogeneous_subgraph")
     unified = analysis.get("unified_graph")
     if isinstance(unified, dict) and unified.get("nodes") is not None:
         nodes = [dict(item) for item in unified.get("nodes", []) if isinstance(item, dict)]
@@ -250,9 +274,9 @@ def _analysis_tree_parts(analysis):
         source_sink = build_source_sink_graph(paths)
     stats = candidate.get("statistics", {})
     values = [
-        _number(stats.get("node_count")), _number(stats.get("edge_count")),
-        _number(stats.get("sink_count")), _number(stats.get("branch_count")),
-        _number(stats.get("shared_node_count")),
+        _count_feature(stats.get("node_count")), _count_feature(stats.get("edge_count")),
+        _count_feature(stats.get("sink_count")), _count_feature(stats.get("branch_count")),
+        _count_feature(stats.get("shared_node_count")),
     ]
     tree_by_source = {}
     for tree in source_sink.get("trees", []) if isinstance(source_sink, dict) else []:
@@ -262,13 +286,20 @@ def _analysis_tree_parts(analysis):
     return candidate, source_sink, values, tree_by_source
 
 
+def _model_paths(analysis):
+    """Return primary detection paths, with compatibility for old reports."""
+    if "detection_paths" in analysis:
+        return analysis.get("detection_paths") or []
+    return analysis.get("candidate_paths", []) or []
+
+
 def _finding_roles(analysis):
     roles = defaultdict(set)
     findings_by_symbol = defaultdict(list)
     for finding in analysis.get("findings", []) or []:
         if not isinstance(finding, dict):
             continue
-        symbol = finding.get("symbol")
+        symbol = _training_symbol(finding.get("symbol"))
         if not symbol:
             continue
         kind = finding.get("kind")
@@ -323,7 +354,8 @@ class AnalysisFeatureEncoder:
             _roles, findings_by_symbol = _finding_roles(analysis)
             for node in nodes:
                 name = _node_name(node) or "unknown"
-                self._add("node_kind", "external" if node.get("is_external") else "function")
+                self._add("node_kind", node.get("entity_type") or
+                          ("external" if node.get("is_external") else "function"))
                 self._add("language", _node_language(name, node))
                 self._add("api_type", node.get("api_type") or "unknown")
                 self._add("category", _category_for_node(name, findings_by_symbol))
@@ -332,7 +364,7 @@ class AnalysisFeatureEncoder:
                 self._add("kind", edge.get("kind") or "call")
                 self._add("direction", edge.get("direction") or "unknown")
                 self._add("resolution", edge.get("resolution") or "unknown")
-            for path in analysis.get("candidate_paths", []) or []:
+            for path in _model_paths(analysis):
                 if not isinstance(path, dict):
                     continue
                 flow = path.get("data_flow", {}) or {}
@@ -372,6 +404,7 @@ class AnalysisFeatureEncoder:
         candidate_graph, source_sink_graph, tree_values, tree_by_source = _analysis_tree_parts(analysis)
         roles, findings_by_symbol = _finding_roles(analysis)
         node_names = []
+        node_display_names = []
         node_records = []
         seen = set()
         for node in nodes:
@@ -380,24 +413,29 @@ class AnalysisFeatureEncoder:
                 continue
             seen.add(name)
             node_names.append(name)
+            raw_name = (node.get("id") or node.get("name") or node.get("function") or
+                        node.get("symbol")) if isinstance(node, dict) else node
+            node_display_names.append(str(raw_name or name))
             node_records.append(node)
         for edge in edges:
             for key in ("caller", "from", "callee", "to"):
-                name = edge.get(key)
+                name = _training_symbol(edge.get(key))
                 if name and name not in seen:
                     seen.add(name)
                     node_names.append(name)
+                    node_display_names.append(str(edge.get(key)))
                     node_records.append({"name": name})
         if not node_names:
             node_names = ["<empty_graph>"]
+            node_display_names = ["<empty_graph>"]
             node_records = [{"name": "<empty_graph>"}]
         node_index = {name: index for index, name in enumerate(node_names)}
         indegree = defaultdict(int)
         outdegree = defaultdict(int)
         normalized_edges = []
         for edge in edges:
-            caller = edge.get("caller", edge.get("from"))
-            callee = edge.get("callee", edge.get("to"))
+            caller = _training_symbol(edge.get("caller", edge.get("from", edge.get("source"))))
+            callee = _training_symbol(edge.get("callee", edge.get("to", edge.get("target"))))
             if caller not in node_index or callee not in node_index:
                 continue
             indegree[callee] += 1
@@ -409,7 +447,8 @@ class AnalysisFeatureEncoder:
         for name, node in zip(node_names, node_records):
             role = roles.get(name, set())
             node_categorical.append([
-                self._id("node_kind", "external" if node.get("is_external") else "function"),
+                self._id("node_kind", node.get("entity_type") or
+                         ("external" if node.get("is_external") else "function")),
                 self._id("language", _node_language(name, node)),
                 self._id("api_type", node.get("api_type") or "unknown"),
                 self._id("category", _category_for_node(name, findings_by_symbol)),
@@ -418,7 +457,7 @@ class AnalysisFeatureEncoder:
             node_numeric.append([
                 float("source" in role), float("sink" in role),
                 float(bool(node.get("is_external", False))),
-                float(indegree[name]), float(outdegree[name]),
+                _count_feature(indegree[name]), _count_feature(outdegree[name]),
             ])
 
         edge_index = []
@@ -436,17 +475,18 @@ class AnalysisFeatureEncoder:
         path_categorical = []
         path_numeric = []
         path_labels = []
-        for path in analysis.get("candidate_paths", []) or []:
+        for path in _model_paths(analysis):
             if not isinstance(path, dict):
                 continue
-            route = [node for node in path.get("nodes", []) if node in node_index]
+            route = [name for name in (_training_symbol(node) for node in path.get("nodes", []))
+                     if name in node_index]
             if not route:
                 continue
             flow = path.get("data_flow", {}) or {}
             boundary = path.get("boundary_evidence", {}) or {}
             source = path.get("source", {}) or {}
             sink = path.get("sink", {}) or {}
-            source_name = source.get("symbol") or source.get("api") or route[0]
+            source_name = _training_symbol(source.get("symbol")) or source.get("api") or route[0]
             source_tree = tree_by_source.get(source_name, {})
             sink_semantic = sink_semantics(sink) or {}
             inferred_leaves, _inferred_channel = classify_sink_device_egress(sink)
@@ -466,7 +506,7 @@ class AnalysisFeatureEncoder:
                 self._id("sink_category", sink_semantic.get("id") or sink.get("category")),
             ])
             path_numeric.append([
-                float(max(0, len(route) - 1)),
+                _count_feature(max(0, len(route) - 1)),
                 float(sum(language == "java" for language in languages)),
                 float(sum(language == "native" for language in languages)),
                 _number((path.get("alias_analysis", {}) or {}).get("jni_boundary_count")),
@@ -475,17 +515,18 @@ class AnalysisFeatureEncoder:
                 _number(inferred_exfiltration),
                 _number(path.get("route_exact")),
                 _number(path.get("edge_ambiguity_count")),
-                _number(source_tree.get("node_count")),
-                _number(source_tree.get("edge_count")),
-                _number(source_tree.get("sink_count")),
-                _number(source_tree.get("branch_count")),
-                _number(source_tree.get("shared_node_count")),
+                _count_feature(source_tree.get("node_count")),
+                _count_feature(source_tree.get("edge_count")),
+                _count_feature(source_tree.get("sink_count")),
+                _count_feature(source_tree.get("branch_count")),
+                _count_feature(source_tree.get("shared_node_count")),
             ])
             path_records.append(path)
             path_labels.append(_path_label(path))
 
         return {
             "node_names": node_names,
+            "node_display_names": node_display_names,
             "node_categorical": torch.tensor(node_categorical, dtype=torch.long),
             "node_numeric": torch.tensor(node_numeric, dtype=torch.float32),
             "edge_index": torch.tensor(edge_index, dtype=torch.long).t().contiguous()
@@ -632,7 +673,13 @@ class GraphPathClassifier(nn.Module):
         edge_hidden = self.edge_input(self._categorical_embedding(edge_categorical, self.edge_embeddings))
         for layer in self.layers:
             hidden = layer(hidden, edge_index, edge_hidden)
-        attention = torch.softmax(self.graph_attention(hidden).squeeze(-1), dim=0)
+        # Use soft attention over the complete graph.  Hard Top-K pooling was
+        # intentionally removed from the trainable representation: it can
+        # discard high-priority behavior (for example screen capture) before
+        # the graph and fusion losses see it.  Node scores remain available
+        # for optional explanation-time ranking.
+        node_scores = self.graph_attention(hidden).squeeze(-1)
+        attention = torch.softmax(node_scores, dim=0)
         graph_embedding = (attention.unsqueeze(-1) * hidden).sum(dim=0)
         graph_embedding = graph_embedding + self.tree_projection(
             encoded["tree_numeric"].to(device).reshape(1, -1)
@@ -655,6 +702,8 @@ class GraphPathClassifier(nn.Module):
             "final_logits": final_logits,
             "graph_embedding": graph_embedding,
             "path_embeddings": path_vectors,
+            "graph_node_scores": node_scores,
+            "graph_node_attention": attention,
         }
 
 
@@ -722,13 +771,66 @@ def predict_analysis(model, analysis, encoder, threshold=0.5, device=None):
     graph_probability = float(torch.sigmoid(outputs["graph_logits"]).item())
     final_probability = float(torch.sigmoid(outputs["final_logits"]).item())
     path_probabilities = torch.sigmoid(outputs["path_logits"]).detach().cpu().tolist()
+    # Top-K is explanation-only. It is computed after the model has produced
+    # its score and is not used to build the graph or fusion representation.
+    node_scores = outputs["graph_node_scores"]
+    node_attention = outputs["graph_node_attention"]
+    top_k = max(1, min(node_scores.size(0), max(16, math.ceil(node_scores.size(0) * 0.20))))
+    top_indices_tensor = torch.topk(node_scores, k=top_k, dim=0).indices
+    top_indices = top_indices_tensor.detach().cpu().tolist()
+    top_scores = node_scores.index_select(0, top_indices_tensor).detach().cpu().tolist()
+    top_attention = node_attention.index_select(0, top_indices_tensor).detach().cpu().tolist()
+    topk_nodes = []
+    for index, score, attention in zip(top_indices, top_scores, top_attention):
+        name = (encoded.get("node_display_names", encoded["node_names"])[index]
+                if index < len(encoded["node_names"])
+                else "unknown")
+        topk_nodes.append({
+            "node": name,
+            "node_type": "graph_node",
+            "attention_score": float(attention),
+            "raw_score": float(score),
+            "selection_reason": "learned_top_k_attention",
+        })
+    # Resolve the type without requiring the behavior subgraph to contain all
+    # graph nodes (compact/legacy reports may omit it).
+    behavior_nodes = {
+        item.get("id"): item.get("entity_type")
+        for item in ((analysis.get("behavior_subgraph") or {}).get("nodes", [])
+                     if isinstance(analysis.get("behavior_subgraph"), dict) else [])
+        if isinstance(item, dict)
+    }
+    for item in topk_nodes:
+        item["node_type"] = behavior_nodes.get(item["node"], "graph_node")
     scored_paths = []
     malicious_paths = []
     for index, (path, probability) in enumerate(zip(encoded["path_records"], path_probabilities)):
+        path_valid, path_validity_reason = validate_candidate_path(path)
         evidence_score, evidence_reasons = score_path_evidence(path)
         evidence_probability = evidence_score / 100.0
-        combined_probability = (0.65 * float(probability)) + (0.35 * evidence_probability)
+        boundary_evidence = path.get("boundary_evidence")
+        data_flow = path.get("data_flow")
+        evidence_available = bool(
+            (isinstance(boundary_evidence, dict) and boundary_evidence)
+            or (isinstance(data_flow, dict) and data_flow)
+        )
+        if evidence_available:
+            combined_probability = (
+                0.25 * float(probability) +
+                0.75 * evidence_probability
+            )
+        else:
+            # Missing evidence is unknown, not benign. Let the learned model
+            # decide instead of forcing the combined score toward zero.
+            combined_probability = float(probability)
         sink_semantics_record = path.get("sink_semantics", {}) or sink_semantics(path.get("sink", {}) or {}) or {}
+        boundary_evidence = boundary_evidence or {}
+        data_leaves_app = boundary_evidence.get("data_leaves_app")
+        data_leaves_device = boundary_evidence.get("data_leaves_device")
+        if data_leaves_app is None:
+            data_leaves_app, _inferred_channel = classify_sink_boundary(path.get("sink", {}) or {})
+        if data_leaves_device is None:
+            data_leaves_device, _ = classify_sink_device_egress(path.get("sink", {}) or {})
         if (combined_probability >= 0.85 and evidence_score >= 60
                 and sink_semantics_record.get("role") not in {"connection_setup", "callback_or_result"}):
             presentation_confidence = "high"
@@ -736,14 +838,16 @@ def predict_analysis(model, analysis, encoder, threshold=0.5, device=None):
             presentation_confidence = "medium"
         else:
             presentation_confidence = "low"
-        boundary_evidence = path.get("boundary_evidence", {}) or {}
-        data_leaves_app = boundary_evidence.get("data_leaves_app")
-        data_leaves_device = boundary_evidence.get("data_leaves_device")
-        if data_leaves_app is None:
-            data_leaves_app, _inferred_channel = classify_sink_boundary(path.get("sink", {}) or {})
-        if data_leaves_device is None:
-            data_leaves_device, _ = classify_sink_device_egress(path.get("sink", {}) or {})
-        threshold_crossed = bool(combined_probability >= threshold)
+        egress_tier = boundary_evidence.get("egress_tier")
+        if egress_tier not in {"high", "medium", "low"}:
+            egress_tier = (
+                "high" if data_leaves_device is True else
+                "medium" if data_leaves_app is True and
+                (path.get("data_flow", {}) or {}).get("data_flow_supported") is True
+                and (path.get("sink_semantics", {}) or {}).get("confidence") != "low" else
+                "low"
+            )
+        threshold_crossed = bool(path_valid and combined_probability >= threshold)
         potential_exfiltration = bool(
             data_leaves_device is True or evidence_score >= 80
         )
@@ -752,36 +856,90 @@ def predict_analysis(model, analysis, encoder, threshold=0.5, device=None):
             "model_probability": float(probability),
             "evidence_score": evidence_score,
             "evidence_probability": evidence_probability,
+            "evidence_available": evidence_available,
             "malicious_probability": combined_probability,
             "presentation_confidence": presentation_confidence,
+            "path_valid": path_valid,
+            "path_validity_reason": path_validity_reason,
+            "egress_tier": egress_tier,
             "threshold_crossed": threshold_crossed,
             # A barely-threshold candidate is a review item, not a malicious
             # path. This prevents weak model output from being presented as a
             # confirmed finding while preserving the raw probability.
-            "malicious": bool(threshold_crossed and presentation_confidence != "low"),
+            # Lower-priority app-boundary paths require independent learned
+            # support; high-confidence device egress can be selected from
+            # strong static evidence alone.
+            "malicious": bool(
+                threshold_crossed
+                and presentation_confidence != "low"
+                and (
+                    egress_tier == "high"
+                    or (
+                        egress_tier == "medium"
+                        and float(probability) >= 0.95
+                        and combined_probability >= 0.85
+                    )
+                )
+            ),
             "nodes": list(path.get("nodes", [])),
             "source": path.get("source", {}),
             "sink": path.get("sink", {}),
+            "network_endpoints": (path.get("data_flow", {}) or {}).get(
+                "network_endpoints", {"urls": [], "ip_addresses": []}
+            ),
             "boundary": path.get("boundary"),
             "data_flow": path.get("data_flow", {}),
             "boundary_evidence": {
                 **boundary_evidence,
                 "data_leaves_app": data_leaves_app,
                 "data_leaves_device": data_leaves_device,
+                "egress_tier": egress_tier,
             },
             "potential_exfiltration": potential_exfiltration,
             "evidence_reasons": evidence_reasons,
             "sink_semantics": sink_semantics_record,
+            "execution_evidence": path.get("execution_evidence", {}),
+            "persistence_evidence": path.get("persistence_evidence", {}),
+            "reachability": path.get("reachability", {}),
         }
         scored_paths.append(record)
         if record["malicious"]:
             malicious_paths.append(record)
+    all_candidate_count = len(analysis.get("candidate_paths", []) or [])
+    has_explicit_detection_set = "detection_paths" in analysis
     if encoded["path_records"]:
         path_status = "candidate_paths_scored"
+    elif has_explicit_detection_set and all_candidate_count:
+        path_status = "review_only_candidates"
     elif encoded["graph_quality"] in {"full_unified_graph", "reconstructed_unified_graph"}:
         path_status = "no_candidate_path"
     else:
         path_status = "analysis_incomplete"
+    # Calibrate the APK-level score against independently computed route
+    # evidence. The graph head is useful for triage, but must not override a
+    # contradictory source/sink assessment (for example, a benign keyboard
+    # app with clipboard and input APIs). New reports carry an explicit
+    # detection set; when it is empty, broad candidates still provide a weak
+    # evidence ceiling instead of being treated as confirmed malware paths.
+    evidence_paths = (
+        analysis.get("detection_paths")
+        if analysis.get("detection_paths")
+        else analysis.get("candidate_paths", [])
+    )
+    evidence_scores = []
+    evidence_present = False
+    for candidate in evidence_paths or []:
+        if not isinstance(candidate, dict):
+            continue
+        boundary = candidate.get("boundary_evidence")
+        flow = candidate.get("data_flow")
+        if isinstance(boundary, dict) and boundary or isinstance(flow, dict) and flow:
+            evidence_present = True
+        evidence_scores.append(score_path_evidence(candidate)[0])
+    evidence_prior = max(evidence_scores, default=0) / 100.0
+    raw_final_probability = final_probability
+    if evidence_present:
+        final_probability = 0.50 * raw_final_probability + 0.50 * evidence_prior
     final_confidence = (
         "high" if final_probability >= 0.85 else
         "medium" if final_probability >= 0.65 else "low"
@@ -794,21 +952,31 @@ def predict_analysis(model, analysis, encoder, threshold=0.5, device=None):
     return {
         "verdict": verdict,
         "probability": final_probability,
+        "raw_final_probability": raw_final_probability,
+        "evidence_probability": evidence_prior,
+        "evidence_status": (
+            "confirmed_route_evidence" if evidence_prior >= 0.80 else
+            "weak_route_evidence" if evidence_present else "evidence_unavailable"
+        ),
         "presentation_confidence": final_confidence,
         "threshold_crossed": final_threshold_crossed,
+        "threshold": float(threshold),
         "graph_malware_probability": graph_probability,
-        "candidate_path_count": len(scored_paths),
+        "candidate_path_count": all_candidate_count or len(scored_paths),
+        "detection_path_count": len(scored_paths),
+        "review_candidate_path_count": max(0, all_candidate_count - len(scored_paths)),
         "path_status": path_status,
         "malicious_paths": malicious_paths,
         "path_scores": scored_paths,
         "analysis_quality": encoded["graph_quality"],
         "candidate_graph": encoded["candidate_graph"],
         "source_sink_graph": encoded["source_sink_graph"],
+        "top_k_nodes": topk_nodes,
         "input": encoded.get("analysis_input"),
     }
 
 
-def save_checkpoint(path, model, encoder, optimizer=None, epoch=None):
+def save_checkpoint(path, model, encoder, optimizer=None, epoch=None, metadata=None):
     _require_torch()
     payload = {
         "model_state_dict": model.state_dict(),
@@ -820,6 +988,8 @@ def save_checkpoint(path, model, encoder, optimizer=None, epoch=None):
         "encoder": encoder.to_dict(),
         "epoch": epoch,
     }
+    if metadata:
+        payload["detection"] = dict(metadata)
     if optimizer is not None:
         payload["optimizer_state_dict"] = optimizer.state_dict()
     Path(path).parent.mkdir(parents=True, exist_ok=True)

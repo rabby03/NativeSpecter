@@ -28,11 +28,28 @@ def _name(value):
 
 
 def _json(r2, command, default):
-    try:
-        value = r2.cmdj(command)
-    except Exception:
-        return default
-    return value if value is not None else default
+    """Run a JSON-producing r2 command without cmdj's stderr side effect.
+
+    ``r2pipe.cmdj`` writes a diagnostic to stderr before returning ``None``
+    when a response is truncated or contains invalid JSON.  This is common
+    for large ``agj``/``aflj`` responses when several r2 processes are being
+    used concurrently.  Parse the raw response here so the analyzer can
+    retry once and then use its normal partial-report fallback quietly.
+    """
+    for _ in range(2):
+        try:
+            raw = r2.cmd(command)
+            if isinstance(raw, bytes):
+                raw = raw.decode("utf-8", errors="replace")
+            if not raw:
+                return default
+            value = json.loads(raw)
+            return value if value is not None else default
+        except (json.JSONDecodeError, TypeError, ValueError, OSError):
+            continue
+        except Exception:
+            return default
+    return default
 
 
 def analyze_radare2(binary_path, fast=True, cache_dir=None):

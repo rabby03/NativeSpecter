@@ -82,9 +82,8 @@ python scripts/explain_malware.py \
 Flan-T5 receives only the detector verdict, exact scored routes, and static
 evidence. It is not used to invent or search paths.
 
-The classifier uses `unified_graph` when present, falls back to function/edge
-records for older reports, and marks compact fast reports as lower-quality
-graph evidence. With no candidate paths it still returns an APK-level graph
+The classifier uses the indexed `graph` field and falls back to function/edge
+records for older reports. With no candidate paths it still returns an APK-level graph
 verdict, but reports `no_candidate_path` or `analysis_incomplete` rather than
 inventing a malicious route.
 
@@ -129,17 +128,16 @@ If Radare2/r2pipe is unavailable, Java/Dex and ELF-symbol fallback analysis stil
 nativespecter analyze ./app.apk --out ./results
 ```
 
-The default command is the lightweight static candidate-path report. It uses
-Androguard plus Radare2 native recovery, exports only the compact model artifacts,
-and skips expensive auxiliary passes and Ghidra. This is the recommended mode
-for training and batch classification:
+The command uses one static graph mode for training and classification. It uses
+Androguard plus Radare2 native recovery and writes only the indexed graph,
+findings, candidate paths, and labels required by the model:
 
 ```bash
 nativespecter analyze ./app.apk --out ./results
 ```
 
-Use `--ghidra --full` only when deeper native function and call-edge recovery
-is required. `--fast` remains accepted as a no-op compatibility flag.
+Ghidra is optional and is enabled only with `--ghidra` when deeper native
+recovery is required.
 
 Candidate paths are restricted to routes whose source can plausibly provide
 data and whose sink is classified as an external data exit or exfiltration
@@ -148,10 +146,18 @@ helpers remain in the complete findings report but do not create candidate
 routes. The CLI defaults to at most 500 paths while keeping hop search
 unlimited. Set `--path-cutoff N` when a bounded search is preferred. Use
 `--unbounded-paths` when the 500-path limit should also be removed.
-Both fast and full modes select the shortest deterministic route for each
-matching source/sink pair. Fast mode reduces report detail and instruction
-payloads; it does not change route selection. Direct Python API callers can
-still pass `None` for either limit when they require unbounded search.
+The single graph mode selects the shortest deterministic route for each
+matching source/sink pair. Direct Python API callers can still pass `None` for
+either limit when they require unbounded search.
+
+The evidence score is an exfiltration/boundary score, not a malware-intent or
+capability score. A camera, microphone, location, clipboard, or keyboard
+source is not suspicious by itself. A route becomes stronger only when the
+catalogued source reaches a classified data-bearing boundary, especially a
+confirmed network, telephony, or peripheral egress. Call-graph reachability
+still does not prove that source bytes reach the sink; reports preserve the
+catalog match mode (`exact_alias`, `java_alias`, wildcard, or regex) so each
+finding can be audited.
 
 To inspect the emitted routes grouped by sink behavior category:
 
@@ -187,6 +193,7 @@ java_graph.json     Androguard Java/Dex graph.
 graph.json          Unified Java/native graph.
 graph.dot           Graphviz representation.
 graph.html          Interactive graph visualization.
+```
 
 Additional additive outputs:
 
@@ -221,7 +228,6 @@ kept for compatibility.
 `lifecycle_resolution.json`, `ir.json`, `points_to.json`, `reflection_resolution.json`,
 `dynamic_loading_resolution.json`, `flow.json`, and `labels.json`, with
 `index.json` describing the files.
-```
 
 Native per-library reports are stored below ABI/library directories and contain:
 
@@ -241,13 +247,8 @@ nativespecter graph ./results/modular/analysis/analysis.json --format dot --out 
 ```
 
 Candidate paths are limited to sinks classified as external data exits or
-exfiltration channels. Both fast and full modes select one shortest
-deterministic route per matching pair. The CLI uses a path-count limit by
-default while hop search remains unlimited:
-
-```bash
-nativespecter analyze ./app.apk --fast --max-paths 100 --out ./results
-```
+exfiltration channels. The CLI uses a path-count limit by default while hop
+search remains unlimited.
 
 ## Analyze an ELF directly
 
@@ -389,12 +390,10 @@ default. It creates deterministic train/validation/test splits when the input
 dataset is flat, caches APK analyses, and writes the checkpoint and evaluation
 reports under `.nativespecter/`:
 
-For every APK, training runs the compact static-analysis path (`fast=True`),
-without Ghidra or visualization generation. The per-sample data retained for
-training is limited to `modular/analysis/analysis.json`,
-`modular/findings/source_sink.json`, and `modular/training/labels.json`.
-Reusable native-library and DEX caches are kept separately under `.cache/` so
-the APK does not need to be fully reprocessed on a resumed run.
+For every APK, training runs the single static graph mode without Ghidra,
+external taint engines, or visualization generation. Each sample retains only
+`modular/analysis/analysis.json`, containing the indexed graph, model evidence,
+candidate paths, and sample label.
 
 The research pipelines use the default lightweight native backend and do not
 require Ghidra.

@@ -7,7 +7,11 @@ import tempfile
 
 from .cache_utils import sha256_file
 
-def run_ghidra(binary_path, output_json, cache_dir=None, fast=False):
+DEFAULT_GHIDRA_TIMEOUT = 180
+
+
+def run_ghidra(binary_path, output_json, cache_dir=None, fast=False,
+               timeout=DEFAULT_GHIDRA_TIMEOUT):
     ghidra_home = os.environ.get("GHIDRA_HOME")
     if not ghidra_home:
         return None, "GHIDRA_HOME is not set"
@@ -86,10 +90,10 @@ def run_ghidra(binary_path, output_json, cache_dir=None, fast=False):
             process = subprocess.run(command, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True,
                                      env=env,
-                                     timeout=180)
+                                     timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             output = (exc.stdout or "")[-8000:]
-            return None, f"Ghidra timed out after 180 seconds\n{output}"
+            return None, f"Ghidra timed out after {timeout} seconds\n{output}"
         if process.returncode != 0 or not output_json.exists():
             return None, process.stdout[-8000:]
     if cache_dir and output_json.exists():

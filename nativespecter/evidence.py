@@ -6,9 +6,34 @@ proof when only a call-graph route is available.
 
 import re
 
+from .evidence_rules import (
+    BROADCAST_OUTPUT_MARKERS, CALLBACK_MARKERS, CLIPBOARD_OUTPUT_MARKERS,
+    COMPONENT_DELIVERY_MARKERS, COMPONENT_OUTPUT_MARKERS, CONTROL_MARKERS, DATA_MARKERS,
+    EXTERNAL_SHARE_MARKERS, INTERNAL_STAGING_MARKERS, NETWORK_OUTPUT_MARKERS,
+    NON_EGRESS_OPERATION_MARKERS, NOTIFICATION_OUTPUT_MARKERS,
+    PERIPHERAL_OUTPUT_MARKERS, SOURCE_CONTROL_CATEGORIES, SOURCE_DATA_MARKERS,
+    SOURCE_ENTRY_MARKERS, SOURCE_NON_DATA_APIS, STORAGE_OUTPUT_MARKERS,
+    STRONG_DATA_MARKERS, TELEPHONY_OUTPUT_MARKERS, EXECUTION_CATEGORY_MARKERS,
+    EXECUTION_OPERATION_MARKERS, REMOTE_INPUT_MARKERS,
+    PERSISTENCE_CATEGORY_MARKERS, PERSISTENCE_OPERATION_MARKERS,
+    PERSISTENCE_CONTEXT_MARKERS,
+)
+
 
 URL_RE = re.compile(r"https?://[^\s\"']+", re.IGNORECASE)
 STRING_RE = re.compile(r"\"([^\"]{1,300})\"")
+IP_RE = re.compile(
+    r"(?<![\w.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?![\w.])"
+)
+
+
+def extract_ip_addresses(text):
+    """Return valid IPv4 literals found in static method text."""
+    values = []
+    for value in IP_RE.findall(str(text or "")):
+        if value not in values:
+            values.append(value)
+    return sorted(values)
 
 
 def _semantic_text(item, keys):
@@ -41,38 +66,14 @@ def classify_source_data(source):
     # change the result (for example libfoo.so:memcpy).
     api_leaf = api.rsplit(".", 1)[-1].rsplit("/", 1)[-1]
     symbol_leaf = symbol.rsplit(":", 1)[-1].rsplit("->", 1)[-1]
-    non_data_apis = {
-        "memcpy", "memmove", "memset", "memchr", "memcmp", "bcopy", "bzero",
-        "strcpy", "strncpy", "strcat", "strncat", "strcmp", "strncmp",
-        "strlen", "strnlen", "jni_onload", "registernatives", "register_natives",
-        "open_device", "socket", "connect", "close", "dup", "dup2", "fcntl",
-        "fork", "vfork", "clone", "wait", "waitpid", "waitid", "kill",
-        "raise", "abort", "_exit", "exit", "getpid", "getppid", "gettid",
-        "getuid", "geteuid", "getgid", "getegid", "clock_gettime",
-        "gettimeofday", "nanosleep", "sleep", "sched_yield", "sysconf",
-        "getpagesize", "getrlimit", "prlimit",
-    }
-    if api_leaf in non_data_apis or symbol_leaf in non_data_apis:
+    if api_leaf in SOURCE_NON_DATA_APIS or symbol_leaf in SOURCE_NON_DATA_APIS:
         return False, "non_data_api"
-    if any(marker in symbol for marker in ("jni_onload", "registernatives")):
+    if any(marker in symbol for marker in SOURCE_ENTRY_MARKERS):
         return False, "native_entrypoint"
-    if any(marker in category for marker in (
-        "native_entry_bridge", "native_method_entry", "callback_registration",
-        "process_identity", "process_control", "timing_source", "timing_context",
-    )):
+    if any(marker in category for marker in SOURCE_CONTROL_CATEGORIES):
         return False, "control_or_entry_source"
 
-    data_markers = (
-        "read", "receiv", "input", "collect", "capture", "obtain", "query",
-        "extract", "enumerat", "monitor", "observ", "inspect", "database",
-        "filesystem", "file_", "_file", "media", "message", "record", "text",
-        "event", "buffer", "memory", "payload", "content", "credential", "token",
-        "cookie", "setting", "configuration", "identity", "metadata", "state",
-        "sensor", "location", "camera", "audio", "video", "clipboard", "network",
-        "telephony", "account", "contact", "notification", "shared_storage",
-        "taint_parameter", "data", "value", "result", "signal",
-    )
-    if any(marker in text for marker in data_markers):
+    if any(marker in text for marker in SOURCE_DATA_MARKERS):
         return True, "data_producer_or_input"
     return False, "no_data_source_semantics"
 
@@ -82,6 +83,14 @@ def _has_operation(operation, marker):
     return bool(re.search(
         rf"(?<![a-z0-9_]){re.escape(marker)}(?=$|[^a-z0-9_])",
         operation,
+    ))
+
+
+def _has_semantic_marker(text, marker):
+    """Match a normalized category/description marker at component bounds."""
+    return bool(re.search(
+        rf"(?<![a-z0-9]){re.escape(marker)}(?=$|[^a-z0-9])",
+        str(text or "").lower(),
     ))
 
 
@@ -106,17 +115,11 @@ def sink_semantics(sink):
         return {"id": "pending_intent_delivery", "role": "external_component_delivery",
                 "channel": "exported_broadcast_or_component", "leaves_app": True,
                 "data_bearing": True, "confidence": "medium"}
-    if any(_has_operation(operation, marker) for marker in (
-        "sendbroadcast", "sendorderedbroadcast", "startactivity",
-        "startservice", "bindservice", "binder.transact", "transact",
-        "binder_transaction", "ioctl_binder_write", "binder_write_read",
-    )):
+    if any(_has_operation(operation, marker) for marker in COMPONENT_DELIVERY_MARKERS):
         return {"id": "component_delivery", "role": "external_component_delivery",
                 "channel": "exported_broadcast_or_component", "leaves_app": True,
                 "data_bearing": True, "confidence": "medium"}
-    if any(_has_operation(operation, marker) for marker in (
-        "intent.action_send", "intent.action_sendto", "action_send", "action_sendto",
-    )):
+    if any(_has_operation(operation, marker) for marker in EXTERNAL_SHARE_MARKERS):
         return {"id": "external_share_or_message", "role": "external_delivery",
                 "channel": "external_share", "leaves_app": True,
                 "data_bearing": True, "confidence": "low"}
@@ -126,20 +129,11 @@ def sink_semantics(sink):
         return {"id": "network_connection_setup", "role": "connection_setup",
                 "channel": "network_connection", "leaves_app": False,
                 "data_bearing": False, "confidence": "high"}
-    if any(_has_operation(operation, marker) for marker in (
-        "requestlocationupdates", "onlocationresult", "networkresponse",
-        "websocketlistener.onmessage", "onmessage", "tasksnapshot",
-    )):
+    if any(_has_operation(operation, marker) for marker in CALLBACK_MARKERS):
         return {"id": "inbound_or_collection_callback", "role": "callback_or_result",
                 "channel": "internal", "leaves_app": False,
                 "data_bearing": False, "confidence": "high"}
-    if any(_has_operation(operation, marker) for marker in (
-        "newcall", "baseurl", "requestbody.create", "newurlrequestbuilder",
-        "uploaddataprovider", "stringrequest", "jsonobjectrequest",
-        "createformdata", "getreference", "collection", "launchbillingflow",
-        "loadad", "initialize", "bitmap.compress", "bitmap.getpixels",
-        "media.externa", "parcel.write", "parcel::write", "getoutputstream",
-    )):
+    if any(_has_operation(operation, marker) for marker in INTERNAL_STAGING_MARKERS):
         return {"id": "internal_builder_or_staging", "role": "internal_staging",
                 "channel": "internal", "leaves_app": False,
                 "data_bearing": False, "confidence": "high"}
@@ -163,15 +157,6 @@ def classify_sink_boundary(sink):
     symbol = str(sink.get("symbol") or "").lower()
     operation = f"{api} {symbol}"
     semantic = sink_semantics(sink)
-    non_egress_operations = (
-        "requestlocationupdates", "locationcallback.onlocationresult",
-        "launchbillingflow", "loadad", "initialize", "newcall", "baseurl",
-        "requestbody.create", "stringrequest", "jsonobjectrequest", "networkresponse",
-        "newurlrequestbuilder", "uploaddataproviders.create", "onmessage",
-        "tasksnapshot", "createformdata", "getreference", "collection",
-        "parcel.write", "parcel::write", "getoutputstream",
-        "media.externa", "bitmap.compress", "bitmap.getpixels",
-    )
     connection = (
         boundary == "network_connection"
         or api in {"connect", "socket", "socket_connect"}
@@ -183,7 +168,7 @@ def classify_sink_boundary(sink):
     # These methods prepare or stage data; they do not transmit the payload.
     if semantic:
         return semantic["leaves_app"], semantic["channel"]
-    if any(marker in operation for marker in non_egress_operations):
+    if any(marker in operation for marker in NON_EGRESS_OPERATION_MARKERS):
         return False, "internal"
     if "pendingintent.send" in operation:
         return True, "exported_broadcast_or_component"
@@ -213,52 +198,25 @@ def classify_sink_boundary(sink):
     if boundary in explicit_channels:
         return True, explicit_channels[boundary]
     explicit = boundary == "network_output"
-    output_markers = (
-        "network_output", "networkoutput", "network_sink", "network_send",
-        "network_exfiltration", "exfiltration", "data_exfiltration",
-        "cloud_exfiltration", "c2output", "command_channel", "remote_operator",
-        "upload", "uploads", "transmit", "transmits", "sendpayload",
-        "http_output", "socket_output", "websocket_output", "external_endpoint",
-    )
-    if explicit or any(marker in text for marker in output_markers):
+    if explicit or any(marker in text for marker in NETWORK_OUTPUT_MARKERS):
         return True, "network_output"
 
     # Other app/process or device boundaries.  These markers intentionally
     # require an output/send/share operation; merely mentioning a subsystem
     # (for example, Bluetooth control or a private SQLite write) is not enough.
-    if any(marker in text for marker in (
-        "sms_output", "sms_send", "mms_output", "send_sms", "send_mms",
-        "email_output", "mail_output", "email_send", "mail_send",
-        "telephony_output", "call_output", "message_forwarding",
-    )):
+    if any(marker in text for marker in TELEPHONY_OUTPUT_MARKERS):
         return True, "telephony_or_messaging"
-    if any(marker in text for marker in (
-        "sendbroadcast", "broadcast_output", "broadcast_send",
-    )):
+    if any(marker in text for marker in BROADCAST_OUTPUT_MARKERS):
         return True, "exported_broadcast_or_component"
-    if any(marker in text for marker in (
-        "ipc_output", "binder_transaction", "intent_output", "component_output",
-        "share_data", "external_share", "cross_process_output", "interprocess_output",
-    )):
+    if any(marker in text for marker in COMPONENT_OUTPUT_MARKERS):
         return True, "ipc_or_component"
-    if any(marker in text for marker in (
-        "clipboard_output", "setprimaryclip", "clipboard_share",
-    )):
+    if any(marker in text for marker in CLIPBOARD_OUTPUT_MARKERS):
         return True, "clipboard"
-    if any(marker in text for marker in (
-        "shared_storage", "external_storage", "mediastore_output",
-        "public_file", "shared_file", "document_share",
-    )):
+    if any(marker in text for marker in STORAGE_OUTPUT_MARKERS):
         return True, "shared_or_public_storage"
-    if any(marker in text for marker in (
-        "bluetooth_output", "bluetooth_send", "nfc_output", "nfc_send",
-        "usb_output", "usb_send", "peripheral_output", "hci_output",
-    )):
+    if any(marker in text for marker in PERIPHERAL_OUTPUT_MARKERS):
         return True, "bluetooth_nfc_usb"
-    if any(marker in text for marker in (
-        "notification_output", "notification_post", "statusbar_output",
-        "log_output", "system_log",
-    )):
+    if any(marker in text for marker in NOTIFICATION_OUTPUT_MARKERS):
         return True, "system_notification_or_log"
     return False, "unknown"
 
@@ -303,44 +261,67 @@ def classify_sink_data_flow(sink):
         return False, "low", "Connection setup does not itself carry a payload."
     if "putextra" in f"{api} {symbol}" or "putextras" in f"{api} {symbol}":
         return True, "medium", "Intent extras can carry data internally; external delivery requires a later component or transport."
-    if any(marker in f"{api} {symbol}" for marker in (
-        "requestlocationupdates", "locationcallback.onlocationresult",
-        "launchbillingflow", "loadad", "initialize", "newcall", "baseurl",
-        "requestbody.create", "stringrequest", "jsonobjectrequest", "networkresponse",
-        "newurlrequestbuilder", "uploaddataproviders.create", "onmessage",
-        "tasksnapshot", "createformdata", "getreference", "collection",
-        "parcel.write", "parcel::write", "getoutputstream",
-        "media.externa", "bitmap.compress", "bitmap.getpixels",
-    )):
+    if any(marker in f"{api} {symbol}" for marker in NON_EGRESS_OPERATION_MARKERS):
         return False, "low", "This operation observes, initializes, or controls a service rather than carrying a payload out."
 
-    control_markers = (
-        "process_control", "permission_change", "permission_control", "crypto_only",
-        "lifecycle", "callback", "schedule", "scheduling", "persistence_control",
-        "background_persistence", "service_control", "device_control", "hal_control",
-        "_control", "control_sink",
-    )
-    data_markers = (
-        "network_output", "networkoutput", "network_sink", "exfiltration", "upload",
-        "transmit", "send_data", "sendpayload", "file_output", "fileoutput",
-        "database", "sqlite", "buffer", "cache", "staging", "sms", "mms",
-        "email", "mail", "clipboard", "shared_storage", "external_storage",
-        "ipc", "binder", "broadcast", "intent_output", "external_share",
-        "bluetooth", "nfc", "usb", "peripheral_output", "output", "write",
-    )
-    strong_data_markers = (
-        "network_output", "networkoutput", "network_sink", "exfiltration", "upload",
-        "transmit", "send_data", "sendpayload", "file_output", "fileoutput",
-        "database", "sqlite", "buffer", "cache", "staging", "sms", "mms",
-        "email", "mail", "clipboard", "shared_storage", "external_storage",
-        "ipc", "binder", "broadcast", "intent_output", "external_share",
-        "output", "write", "command_channel", "c2output",
-    )
-    if any(marker in text for marker in control_markers) and not any(marker in text for marker in strong_data_markers):
+    if any(marker in text for marker in CONTROL_MARKERS) and not any(marker in text for marker in STRONG_DATA_MARKERS):
         return False, "low", "Sink is control-only and is not classified as a data-bearing output."
-    if any(marker in text for marker in data_markers):
+    if any(marker in text for marker in DATA_MARKERS):
         return True, "medium", "Sensitive data reaches a sink capable of staging or external transmission"
     return False, "low", "Sink semantics do not identify a data-bearing output or staging operation."
+
+
+def validate_candidate_path(path):
+    """Return structural validity for a source-to-sink candidate route."""
+    nodes = list(path.get("nodes", []) or [])
+    source = path.get("source", {}) or {}
+    sink = path.get("sink", {}) or {}
+    source_symbol = source.get("symbol") or source.get("function")
+    sink_symbol = sink.get("symbol") or sink.get("function")
+    if len(nodes) < 2:
+        return False, "route_has_no_transition"
+    if source_symbol and sink_symbol and source_symbol == sink_symbol:
+        return False, "source_and_sink_are_identical"
+    if source_symbol and nodes[0] != source_symbol:
+        return False, "route_source_endpoint_mismatch"
+    if sink_symbol and nodes[-1] != sink_symbol:
+        return False, "route_sink_endpoint_mismatch"
+    return True, "valid_static_route"
+
+
+def classify_path_role(path):
+    """Classify a route as primary detection evidence or review-only evidence.
+
+    Candidate generation is intentionally broad and is based on call-graph
+    reachability.  It must not make local staging, clipboard delivery, or
+    unresolved component capabilities first-class malware paths.  This helper
+    keeps those routes available for analysts while reserving the primary set
+    for a valid route with a credible external boundary.
+    """
+    valid, reason = validate_candidate_path(path)
+    if not valid:
+        return "review_only", f"invalid_route:{reason}"
+    flow = path.get("data_flow", {}) or {}
+    boundary = path.get("boundary_evidence", {}) or {}
+    semantic = path.get("sink_semantics", {}) or {}
+    leaves_device = boundary.get("data_leaves_device")
+    leaves_app = boundary.get("data_leaves_app")
+    channel = boundary.get("channel")
+    flow_supported = flow.get("data_flow_supported") is True
+    confidence = str(flow.get("confidence") or semantic.get("confidence") or "low")
+    if leaves_device is True and flow_supported:
+        return "primary_detection", "confirmed_device_egress_with_data_flow"
+    if (
+        leaves_app is True
+        and flow_supported
+        and confidence != "low"
+        and channel in {
+            "network_output", "telephony_or_messaging", "bluetooth_nfc_usb",
+        }
+        and semantic.get("role") not in {"connection_setup", "callback_or_result"}
+    ):
+        return "primary_detection", "credible_external_data_boundary"
+    return "review_only", "boundary_or_data_flow_is_not_confirmed"
 
 
 def score_path_evidence(path):
@@ -350,6 +331,10 @@ def score_path_evidence(path):
     reaching a sink that can carry data outside the app, and does not treat a
     control-only or private sink as exfiltration.
     """
+    path_valid, path_validity_reason = validate_candidate_path(path)
+    if not path_valid:
+        return 0, [f"invalid_route:{path_validity_reason}"]
+
     source = path.get("source", {}) or {}
     sink = path.get("sink", {}) or {}
     flow = path.get("data_flow", {}) or {}
@@ -372,12 +357,20 @@ def score_path_evidence(path):
     flow_supported = flow.get("data_flow_supported")
     if flow_supported is None:
         flow_supported, _, _ = classify_sink_data_flow(sink)
+    low_priority_boundary = channel in {
+        "clipboard", "system_notification_or_log", "ipc_or_component",
+        "exported_broadcast_or_component", "external_share",
+        "shared_or_public_storage", "ipc_or_binder",
+    }
     if leaves_device is True:
         score += 30
         reasons.append("confirmed_device_egress")
     elif leaves_app is True and flow.get("data_flow_supported") is True:
-        score += 30
-        reasons.append("confirmed_external_boundary_candidate")
+        score += 12 if low_priority_boundary else 30
+        reasons.append(
+            "app_boundary_data_transfer_review" if low_priority_boundary
+            else "confirmed_external_boundary_candidate"
+        )
     elif leaves_app is True:
         score += 8
         reasons.append("external_boundary_capability_only")
@@ -389,8 +382,11 @@ def score_path_evidence(path):
         score += 25
         reasons.append("data_bearing_device_egress")
     elif flow_supported and leaves_app is True:
-        score += 25
-        reasons.append("data_bearing_external_sink")
+        score += 10 if low_priority_boundary else 25
+        reasons.append(
+            "data_bearing_app_boundary_review" if low_priority_boundary
+            else "data_bearing_external_sink"
+        )
     elif flow_supported:
         score += 5 if leaves_app is False else 10
         reasons.append("internal_data_staging" if leaves_app is False else "uncertain_boundary_capability")
@@ -408,8 +404,11 @@ def score_path_evidence(path):
         score += 10
         reasons.append("tainted_sink_parameter")
 
+    # Use behavioral metadata only.  Catalog API identifiers may contain
+    # analyst labels such as ``Spyware`` or ``Keylogger`` and must not become
+    # evidence by themselves.
     source_text = " ".join(str(source.get(key, "")) for key in (
-        "api", "category", "api_domain", "taint_parameter"
+        "behavior_category", "category", "api_domain", "taint_parameter"
     )).lower()
     if any(marker in source_text for marker in (
         "clipboard", "contact", "sms", "message", "location", "microphone",
@@ -438,6 +437,135 @@ def score_path_evidence(path):
         score = min(score, 10)
         reasons.append(f"non_egress_role:{sink_semantic['role']}")
     return max(0, min(100, score)), reasons
+
+
+def classify_execution_capability(sink):
+    """Classify a sink as a possible code/process execution operation.
+
+    This is capability evidence only.  It deliberately does not enter the
+    exfiltration score and does not imply that supplied code or commands are
+    attacker-controlled.
+    """
+    text = " ".join(str(sink.get(key, "")) for key in (
+        "api", "symbol", "category", "api_domain", "description", "boundary",
+    )).lower().replace("-", "_").replace(" ", "_")
+    category = str(sink.get("category") or "").lower().replace("-", "_")
+    operation = " ".join(str(sink.get(key, "")) for key in ("api", "symbol")).lower()
+    category_match = next((marker for marker in EXECUTION_CATEGORY_MARKERS
+                           if _has_semantic_marker(category, marker)), None)
+    operation_match = next((marker for marker in EXECUTION_OPERATION_MARKERS
+                            if _has_operation(operation, marker)), None)
+    if not category_match and not operation_match:
+        return {
+            "present": False, "score": 0, "tier": "none", "confidence": "none",
+            "reasons": [],
+        }
+    process = any(marker in text for marker in (
+        "process_execution", "runtime.exec", "processbuilder", "execve", "posix_spawn",
+        "shellcommand", "remote_command",
+    ))
+    score = 40 if process else 35
+    if str(sink.get("confidence") or "").lower() == "high":
+        score += 10
+    return {
+        "present": True,
+        "score": min(60, score),
+        "tier": "process_or_code_execution",
+        "confidence": str(sink.get("confidence") or "medium"),
+        "operation": operation_match,
+        "category": category_match,
+        "reasons": [
+            "execution_capability_catalog_match",
+            "process_execution_operation" if process else "dynamic_code_operation",
+        ],
+    }
+
+
+def score_execution_capability(path):
+    """Score execution capability independently from exfiltration evidence."""
+    sink = path.get("sink", {}) or {}
+    evidence = classify_execution_capability(sink)
+    if not evidence["present"]:
+        return evidence
+    source = path.get("source", {}) or {}
+    source_text = " ".join(str(source.get(key, "")) for key in (
+        "api", "symbol", "category", "api_domain", "description", "taint_parameter",
+    )).lower().replace("-", "_").replace(" ", "_")
+    route_text = " ".join(str(node) for node in path.get("nodes", [])).lower()
+    controlled_input = any(_has_semantic_marker(
+        f"{source_text} {route_text}", marker
+    ) for marker in REMOTE_INPUT_MARKERS)
+    flow = path.get("data_flow", {}) or {}
+    reasons = list(evidence.get("reasons", []))
+    score = evidence["score"]
+    if controlled_input:
+        score += 25
+        reasons.append("remote_or_controlled_input_reaches_execution")
+    if controlled_input and flow.get("data_flow_supported") is True:
+        score += 15
+        reasons.append("data_flow_supports_execution_input")
+    evidence.update({
+        "score": min(100, score),
+        "controlled_input": controlled_input,
+        "execution_input_flow": bool(controlled_input and flow.get("data_flow_supported") is True),
+        "reasons": reasons,
+    })
+    return evidence
+
+
+def classify_persistence_capability(sink):
+    """Classify runtime persistence without treating local storage as persistence."""
+    category = str(sink.get("category") or "").lower().replace("-", "_")
+    operation = " ".join(str(sink.get(key, "")) for key in ("api", "symbol")).lower()
+    category_match = next((marker for marker in PERSISTENCE_CATEGORY_MARKERS
+                           if _has_semantic_marker(category, marker)), None)
+    operation_match = next((marker for marker in PERSISTENCE_OPERATION_MARKERS
+                            if _has_operation(operation, marker)
+                            or _has_semantic_marker(operation, marker)), None)
+    if not category_match and not operation_match:
+        return {
+            "present": False, "score": 0, "tier": "none", "confidence": "none",
+            "reasons": [],
+        }
+    score = 35
+    if str(sink.get("confidence") or "").lower() == "high":
+        score += 10
+    if category_match in {"boot_persistence", "scheduled_work", "persistent_service"} or operation_match:
+        score += 10
+    return {
+        "present": True,
+        "score": min(60, score),
+        "tier": "runtime_persistence",
+        "confidence": str(sink.get("confidence") or "medium"),
+        "operation": operation_match,
+        "category": category_match,
+        "reasons": ["runtime_persistence_catalog_match"],
+    }
+
+
+def score_persistence_capability(path):
+    """Score persistence independently from exfiltration and execution."""
+    evidence = classify_persistence_capability(path.get("sink", {}) or {})
+    if not evidence["present"]:
+        return evidence
+    source = path.get("source", {}) or {}
+    source_text = " ".join(str(source.get(key, "")) for key in (
+        "api", "symbol", "category", "api_domain", "description",
+    )).lower().replace("-", "_").replace(" ", "_")
+    route_text = " ".join(str(node) for node in path.get("nodes", [])).lower()
+    contextual = any(_has_semantic_marker(f"{source_text} {route_text}", marker)
+                     for marker in PERSISTENCE_CONTEXT_MARKERS)
+    reasons = list(evidence["reasons"])
+    score = evidence["score"]
+    if contextual:
+        score += 15
+        reasons.append("persistence_context_in_route")
+    if path.get("execution_evidence", {}).get("present") is True:
+        score += 15
+        reasons.append("execution_and_persistence_capabilities_cooccur")
+    evidence.update({"score": min(100, score), "contextual": contextual,
+                     "reasons": reasons})
+    return evidence
 
 
 def manifest_evidence(apk):
@@ -517,6 +645,7 @@ def collect_method_evidence(call_graph):
         evidence[name] = {
             "strings": sorted(set(STRING_RE.findall(text))),
             "urls": sorted(set(URL_RE.findall(text))),
+            "ip_addresses": extract_ip_addresses(text),
             "instructions": text.splitlines(),
         }
     return evidence
@@ -543,6 +672,8 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
         method_evidence_items = _path_method_evidence(item, method_evidence)
         strings = sorted({s for method in method_evidence_items for s in method["strings"]})
         urls = sorted({u for method in method_evidence_items for u in method["urls"]})
+        ip_addresses = sorted({ip for method in method_evidence_items
+                               for ip in method.get("ip_addresses", [])})
         sink_category = str(sink.get("category") or sink.get("api", ""))
         semantic = sink_semantics(sink) or {
             "id": "unclassified_sink", "role": "unknown_sink",
@@ -619,11 +750,22 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
         else:
             leaves_app = "unknown"
             channel = "unknown"
+        flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(sink)
+        # App-boundary delivery is not automatically device egress. Clipboard,
+        # notifications, and exported components remain lower-priority review
+        # evidence unless the sink itself is a physical/device destination.
+        egress_tier = (
+            "high" if leaves_device is True else
+            "medium" if leaves_app is True and flow_supported
+            and semantic.get("confidence") != "low" else
+            "low"
+        )
         item["source_evidence"] = {
             "api": source.get("api"),
             "symbol": source.get("symbol"),
             "category": source.get("api_domain"),
             "confidence": "catalog_match",
+            "catalog_match": source.get("catalog_match", {}),
         }
         item["sink_evidence"] = {
             "api": sink.get("api"),
@@ -634,11 +776,12 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
             "data_leaves_device": leaves_device,
             "file_names": [s for s in strings if "." in s or "/" in s],
             "urls": urls,
+            "ip_addresses": ip_addresses,
             "broadcast_actions": [s for s in strings if "." in s and " " not in s],
             "permissions": manifest.get("permissions", []),
+            "catalog_match": sink.get("catalog_match", {}),
         }
         item["sink_semantics"] = semantic
-        flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(sink)
         item["data_flow"] = {
             "data_flow_supported": flow_supported,
             "flow_status": "static_candidate",
@@ -659,6 +802,10 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
             # value observed on this route.  Keep it separate so it cannot be
             # mistaken for propagation evidence.
             "sink_argument": None,
+            "network_endpoints": {
+                "urls": urls,
+                "ip_addresses": ip_addresses,
+            },
             "catalog_taint_parameter": sink.get("taint_parameter"),
             "steps": [
                 "Source and sink are connected by a static call-graph route.",
@@ -666,9 +813,18 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
             ],
             "method_evidence": method_evidence_items,
         }
+        item["reachability"] = {
+            "call_reachable": True,
+            "argument_reachable": False,
+            "taint_reachable": False,
+            "confirmed_runtime_flow": False,
+            "evidence_level": "call_reachable",
+            "note": "A call-graph candidate does not prove value propagation.",
+        }
         item["boundary_evidence"] = {
             "data_leaves_app": leaves_app,
             "data_leaves_device": leaves_device,
+            "egress_tier": egress_tier,
             "channel": channel,
             "boundary_state": (
                 "confirmed_target" if (
@@ -679,11 +835,26 @@ def enrich_paths(paths, method_evidence=None, manifest=None):
             ),
             "external_components": external_components,
         }
+        item["execution_evidence"] = score_execution_capability(item)
+        item["persistence_evidence"] = score_persistence_capability(item)
+        path_role, path_role_reason = classify_path_role(item)
+        item["path_role"] = path_role
+        item["path_role_reason"] = path_role_reason
+        # Keep path supervision separate from the APK label.  A route is not
+        # malicious merely because its containing APK has a malicious label.
+        item.setdefault("path_label", "unknown")
+        item.setdefault("path_label_source", "unreviewed")
+        if path_role == "review_only":
+            item["path_context_label"] = "benign_context" if semantic.get("role") in {
+                "callback_or_result", "connection_setup", "internal_staging"
+            } else "review_only"
+        else:
+            item["path_context_label"] = "review_only"
         item["assessment"] = {
             "classification": "potential_malicious_activity",
             "risk": "needs_review",
             "malware_confirmed": False,
-            "reason": "Sensitive source reaches a potentially dangerous sink; manual validation is required.",
+            "reason": "A catalogued data source reaches a classified boundary; static reachability does not establish malicious intent or value propagation.",
         }
         enriched.append(item)
     return enriched
@@ -733,6 +904,7 @@ def compact_suspicious_path(path):
             "api_library": item.get("api_library"),
             "library": item.get("library"),
             "category": item.get("category"),
+            "catalog_match": item.get("catalog_match", {}),
         }
 
     boundary = dict(path.get("boundary_evidence", {}))
@@ -768,15 +940,18 @@ def compact_suspicious_path(path):
                 "file_names": sink_evidence.get("file_names", []),
                 "urls": sink_evidence.get("urls", []),
                 "broadcast_actions": sink_evidence.get("broadcast_actions", []),
+                "catalog_match": sink_evidence.get("catalog_match", {}),
             },
             "boundary": boundary,
             "sink_semantics": path.get("sink_semantics", {}),
+            "execution": path.get("execution_evidence", {}),
+            "persistence": path.get("persistence_evidence", {}),
         },
         "assessment": {
             "classification": "potential_malicious_activity",
             "risk": "needs_review",
             "malware_confirmed": False,
-            "reason": "Sensitive source reaches a potentially dangerous sink; manual validation is required.",
+            "reason": "A catalogued data source reaches a classified boundary; static reachability does not establish malicious intent or value propagation.",
         },
     }
 

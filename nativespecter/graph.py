@@ -1,7 +1,10 @@
 from collections import defaultdict, deque
+import re
+from urllib.parse import urlparse
 
 from .evidence import (classify_sink_boundary, classify_sink_data_flow,
                        classify_source_data)
+from .permission_map import permission_api_key
 
 
 def _path_endpoint_name(path, endpoint, fallback=None):
@@ -425,6 +428,215 @@ def build_unified_graph(functions, edges, fallback_file=None, fallback_container
         },
     }
 
+
+def build_behavior_subgraph(functions, edges, findings=None, permissions=None,
+                            components=None, paths=None, apk_name=None,
+                            permission_api_map=None):
+    """Build the small heterogeneous graph used for behavioral decisions.
+
+    The complete call graph remains available as ``unified_graph``.  This view
+    deliberately keeps only behavior-bearing entities and their context so a
+    classifier is not dominated by framework/library boilerplate.
+    """
+    findings = findings or []
+    permissions = permissions or []
+    components = components or []
+    paths = paths or []
+    nodes = {}
+    edges_out = {}
+
+    def add_node(node_id, entity_type, **attrs):
+        if not node_id:
+            return
+        record = nodes.setdefault(str(node_id), {
+            "id": str(node_id), "name": str(node_id), "entity_type": entity_type,
+        })
+        record.update({key: value for key, value in attrs.items()
+                       if value is not None})
+
+    def add_edge(source, target, relation, **attrs):
+        if not source or not target:
+            return
+        key = (str(source), str(target), relation)
+        record = edges_out.setdefault(key, {
+            "source": str(source), "target": str(target), "relation": relation,
+        })
+        record.update({key: value for key, value in attrs.items()
+                       if value is not None})
+
+    apk_id = f"apk:{apk_name or 'application'}"
+    add_node(apk_id, "apk")
+    finding_by_symbol = defaultdict(list)
+    for finding in findings:
+        if not isinstance(finding, dict):
+            continue
+        finding_by_symbol[finding.get("symbol")].append(finding)
+
+    # Technical behavior markers select relevant functions that were not
+    # matched by the source/sink inventory.  Keep threat-family names out of
+    # this list: those are labels, not behavior, and would select unrelated
+    # framework/library code.
+    behavior_markers = re.compile(
+        r"serialize|marshal|parcel|json|protobuf|base64|encrypt|decrypt|cipher|crypto|"
+        r"reflection|reflect|arraycopy|append|stringbuilder|arraylist|hashmap|putall|iterator|"
+        r"compress|encode|decode|sendmsg|sendmmsg|sendto|send\b|write\b|connect|socket|"
+        r"http|https|websocket|webrtc|mqtt|url|dns|upload|download|cloud|analytics|telemetry|"
+        r"firebase|clipboard|location|contact|sms|mms|smsmanager|sendtextmessage|"
+        r"sendmultiparttextmessage|senddatamessage|calllog|telephony|subscriber|imei|"
+        r"simcountryiso|displayoriginatingaddress|getallvisitedurls|browserhistory|"
+        r"deviceid|serial|account|calendar|mediastore|camera|microphone|audio|sensor|"
+        r"screenshot|screen|accessibility|notification|browser|webview|wifi|bluetooth|usb|nfc|"
+        r"\bread\b|\brecv\b|\bopen\b|\bstat\b|\bmmap\b|\bioctl\b|procfs|sysfs|sqlite|"
+        r"database|sharedpreferences|keystore|property|systemconfig|"
+        r"execve|runtime\.exec|processbuilder|dexclassloader|classloader|loadlibrary|loadclass|"
+        r"callback|onreceive|oncreate|onstart|onresume|lifecycle|thread|executor|async|"
+        r"dlopen|dlsym|mprotect|inject|shell|command|"
+        r"boot|receiver|service|workmanager|alarm|jobscheduler|foregroundservice|packageinstall|"
+        r"deviceadmin|devicepolicy|accessibilityservice|"
+        r"overlay|window|virtualdisplay|inputevent|injectinput|notificationmanager|fullscreen|"
+        r"remoteview|pendingintent|broadcast|sendorderedbroadcast|startactivity|"
+        r"binder|ipc|contentprovider|querycontentproviders|share|writer|"
+        r"jni|native",
+        re.IGNORECASE,
+    )
+    selected = set()
+    for function in functions:
+        item = {"name": function} if isinstance(function, str) else dict(function)
+        name = item.get("name") or item.get("symbol") or item.get("api")
+        if not name:
+            continue
+        records = finding_by_symbol.get(name, [])
+        text = " ".join(str(item.get(key, "")) for key in
+                        ("name", "api_type", "api_domain", "category", "description"))
+        if records or behavior_markers.search(text):
+            language = item.get("language", item.get("lang")) or (
+                "native" if ":" in str(name) and str(name).split(":", 1)[0].endswith(".so")
+                else "java_method"
+            )
+            entity_type = "native_function" if language == "native" else "java_method"
+            roles = sorted({finding.get("kind") for finding in records if finding.get("kind")})
+            add_node(name, entity_type, language=language, roles=roles,
+                     category=next((f.get("category") for f in records if f.get("category")), None),
+                     is_external=bool(item.get("is_external", False)))
+            selected.add(name)
+            add_edge(apk_id, name, "contains")
+
+    for raw in edges:
+        caller = raw.get("caller", raw.get("from"))
+        callee = raw.get("callee", raw.get("to"))
+        if caller in selected and callee in selected:
+            add_edge(caller, callee, raw.get("kind") or "calls",
+                     direction=raw.get("direction"), confidence=raw.get("confidence"))
+
+    for finding in findings:
+        if not isinstance(finding, dict):
+            continue
+        symbol = finding.get("symbol")
+        if symbol not in selected:
+            continue
+        api = finding.get("api")
+        if api:
+            api_id = f"api:{api}"
+            add_node(api_id, "android_api", api=api,
+                     category=finding.get("category"))
+            add_edge(symbol, api_id, "uses_api")
+        relation = "source_to" if finding.get("kind") == "source" else "sink_to"
+        add_node(f"{relation}:{symbol}", "source" if relation == "source_to" else "sink",
+                 category=finding.get("category"), api=finding.get("api"))
+        add_edge(f"{relation}:{symbol}", symbol, relation)
+
+    # Connect only declared permissions to APIs/functions actually present in
+    # this sample's selected behavior graph. The full external mapping is not
+    # copied into every training report.
+    if permission_api_map:
+        permission_targets = {}
+        finding_api_keys = {
+            permission_api_key(finding.get("api"))
+            for finding in findings
+            if finding.get("symbol") in selected and finding.get("api")
+        }
+        for name in selected:
+            key = permission_api_key(name)
+            if key not in finding_api_keys:
+                permission_targets.setdefault(key, set()).add(name)
+        for finding in findings:
+            if finding.get("symbol") in selected and finding.get("api"):
+                permission_targets.setdefault(permission_api_key(finding["api"]), set()).add(
+                    f"api:{finding['api']}"
+                )
+        for api_key, targets in permission_targets.items():
+            for permission in permission_api_map.get(api_key, ()):
+                permission_id = f"permission:{permission}"
+                add_node(permission_id, "permission")
+                for target in targets:
+                    add_edge(permission_id, target, "permission_api")
+    for permission in permissions:
+        permission_id = f"permission:{permission}"
+        add_node(permission_id, "permission")
+        add_edge(apk_id, permission_id, "requires_permission")
+    for component in components:
+        if not isinstance(component, dict) or not component.get("name"):
+            continue
+        component_id = f"component:{component['name']}"
+        add_node(component_id, "component", component_type=component.get("type"),
+                 exported=component.get("exported"), protection_level=component.get("permission"))
+        add_edge(apk_id, component_id, "declares_component")
+
+    transform_re = re.compile(r"serialize|marshal|parcel|json|protobuf|base64|encrypt|decrypt|cipher|compress|encode|decode", re.I)
+    for path in paths:
+        route = path.get("nodes", []) if isinstance(path, dict) else []
+        for name in route:
+            if name in selected and transform_re.search(str(name)):
+                transform_id = f"transform:{name}"
+                add_node(transform_id, "transformation", operation=str(name))
+                add_edge(name, transform_id, "transforms")
+        source = path.get("source", {}) if isinstance(path, dict) else {}
+        sink = path.get("sink", {}) if isinstance(path, dict) else {}
+        source_symbol = source.get("symbol") if isinstance(source, dict) else None
+        sink_symbol = sink.get("symbol") if isinstance(sink, dict) else None
+        if source_symbol in selected:
+            add_edge(f"source_to:{source_symbol}", source_symbol, "source_to")
+        if sink_symbol in selected:
+            add_edge(sink_symbol, f"sink_to:{sink_symbol}", "sink_to")
+        evidence = path.get("data_flow", {}) if isinstance(path, dict) else {}
+        for method in evidence.get("method_evidence", []) if isinstance(evidence, dict) else []:
+            for url in method.get("urls", []) if isinstance(method, dict) else []:
+                try:
+                    domain = urlparse(str(url)).netloc
+                except ValueError:
+                    # Evidence can contain malformed or partially decoded URL
+                    # strings.  One bad marker must not abort APK analysis.
+                    continue
+                if not domain:
+                    continue
+                domain_id = f"domain:{domain}"
+                add_node(domain_id, "url_domain", url=domain)
+                if sink_symbol in selected:
+                    add_edge(sink_symbol, domain_id, "communicates_with")
+            for ip_address in method.get("ip_addresses", []) if isinstance(method, dict) else []:
+                ip_id = f"ip:{ip_address}"
+                add_node(ip_id, "ip_address", address=ip_address)
+                if sink_symbol in selected:
+                    add_edge(sink_symbol, ip_id, "communicates_with")
+
+    for edge in edges:
+        if edge.get("kind") == "jni_bridge":
+            caller = edge.get("caller")
+            callee = edge.get("callee")
+            if caller in selected and callee in selected:
+                add_edge(caller, callee, "jni_bridge", confidence=edge.get("confidence"))
+    return {
+        "schema_version": "1.0",
+        "kind": "behavior_heterogeneous_subgraph",
+        "nodes": sorted(nodes.values(), key=lambda item: item["id"]),
+        "edges": sorted(edges_out.values(), key=lambda item: (item["source"], item["target"], item["relation"])),
+        "statistics": {
+            "node_count": len(nodes), "edge_count": len(edges_out),
+            "entity_type_counts": dict(sorted((kind, sum(n.get("entity_type") == kind for n in nodes.values()))
+                                                for kind in {n.get("entity_type") for n in nodes.values()})),
+        },
+    }
+
 def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=None,
                                 minimal_only=True, require_data_exit=False,
                                 require_data_source=False, require_data_sink=False):
@@ -511,52 +723,54 @@ def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=None,
     results = []
     for source in sorted(source_nodes):
         for sink in sorted(sink_nodes):
+            # A source and sink resolving to the same symbol is not a
+            # source-to-sink route.  Keeping it creates a zero-hop finding
+            # that can receive strong sink evidence without any transition.
             if source == sink:
-                node_paths = [[source]]
+                continue
+            # Call graphs point caller -> callee. A source is commonly a
+            # callee, while the method that calls it later calls the sink.
+            # Find a common caller context and represent the logical route
+            # as source -> context -> sink.
+            source_region = source_routes(source)
+            sink_region = sink_routes(sink)
+            contexts = sorted(source_region & sink_region)
+            node_paths = []
+            if minimal_only:
+                best_path = None
+                best_key = None
+                for context in contexts:
+                    up_path = _reconstruct_bfs_path(
+                        shortest_from_source[source], context
+                    )
+                    sink_to_context = _reconstruct_bfs_path(
+                        shortest_from_sink[sink], context
+                    )
+                    if not up_path or not sink_to_context:
+                        continue
+                    down_path = list(reversed(sink_to_context))
+                    candidate = up_path[:-1] + down_path
+                    if cutoff is not None and len(candidate) - 1 > cutoff:
+                        continue
+                    key = (len(candidate), tuple(str(node) for node in candidate))
+                    if best_key is None or key < best_key:
+                        best_key = key
+                        best_path = candidate
+                if best_path:
+                    node_paths.append(best_path)
             else:
-                # Call graphs point caller -> callee. A source is commonly a
-                # callee, while the method that calls it later calls the sink.
-                # Find a common caller context and represent the logical route
-                # as source -> context -> sink.
-                source_region = source_routes(source)
-                sink_region = sink_routes(sink)
-                contexts = sorted(source_region & sink_region)
-                node_paths = []
-                if minimal_only:
-                    best_path = None
-                    best_key = None
-                    for context in contexts:
-                        up_path = _reconstruct_bfs_path(
-                            shortest_from_source[source], context
-                        )
-                        sink_to_context = _reconstruct_bfs_path(
-                            shortest_from_sink[sink], context
-                        )
-                        if not up_path or not sink_to_context:
+                # Restrict all-simple-path enumeration to the query's
+                # forward/backward slice. This mode is opt-in; shortest
+                # mode above does not materialize all paths.
+                for context in contexts:
+                    for up_path in _all_simple_paths(
+                            graph.predecessors, source, context, cutoff=cutoff):
+                        remaining = None if cutoff is None else cutoff - (len(up_path) - 1)
+                        if remaining is not None and remaining < 0:
                             continue
-                        down_path = list(reversed(sink_to_context))
-                        candidate = up_path[:-1] + down_path
-                        if cutoff is not None and len(candidate) - 1 > cutoff:
-                            continue
-                        key = (len(candidate), tuple(str(node) for node in candidate))
-                        if best_key is None or key < best_key:
-                            best_key = key
-                            best_path = candidate
-                    if best_path:
-                        node_paths.append(best_path)
-                else:
-                    # Restrict all-simple-path enumeration to the query's
-                    # forward/backward slice. This mode is opt-in; shortest
-                    # mode above does not materialize all paths.
-                    for context in contexts:
-                        for up_path in _all_simple_paths(
-                                graph.predecessors, source, context, cutoff=cutoff):
-                            remaining = None if cutoff is None else cutoff - (len(up_path) - 1)
-                            if remaining is not None and remaining < 0:
-                                continue
-                            for down_path in _all_simple_paths(
-                                    graph.successors, context, sink, cutoff=remaining):
-                                node_paths.append(up_path[:-1] + down_path)
+                        for down_path in _all_simple_paths(
+                                graph.successors, context, sink, cutoff=remaining):
+                            node_paths.append(up_path[:-1] + down_path)
             seen_paths = set()
             for path in node_paths:
                 path_key = (source, sink, tuple(path))
@@ -580,6 +794,8 @@ def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=None,
                         "api_domain": source_domain,
                         "api_library": source_record.get("api_library", source_record.get("library")),
                         "category": source_record.get("category"),
+                        "behavior_category": source_record.get("behavior_category", source_record.get("category")),
+                        "threat_family": source_record.get("threat_family", []),
                         "boundary": source_record.get("boundary"),
                         "description": source_record.get("description"),
                         "function": source,
@@ -595,6 +811,8 @@ def candidate_source_sink_paths(graph, findings, cutoff=None, max_paths=None,
                         "api_domain": sink_domain,
                         "api_library": sink_record.get("api_library", sink_record.get("library")),
                         "category": sink_record.get("category"),
+                        "behavior_category": sink_record.get("behavior_category", sink_record.get("category")),
+                        "threat_family": sink_record.get("threat_family", []),
                         "boundary": sink_record.get("boundary"),
                         "description": sink_record.get("description"),
                         "taint_parameter": sink_record.get("taint_parameter"),

@@ -25,6 +25,27 @@ def test_encoder_uses_existing_graph_and_candidate_paths():
     ]
 
 
+def test_detection_output_preserves_native_library_qualifier():
+    analysis = {
+        "input": "sample.apk",
+        "unified_graph": {
+            "nodes": [{"id": "libnative.so:decrypt", "language": "native"}],
+            "edges": [],
+        },
+        "candidate_paths": [],
+    }
+    encoder = AnalysisFeatureEncoder().fit([analysis])
+    encoded = encoder.encode(analysis)
+
+    assert encoded["node_names"] == ["decrypt"]
+    assert encoded["node_display_names"] == ["libnative.so:decrypt"]
+
+    if __import__("importlib.util").util.find_spec("torch") is not None:
+        model = GraphPathClassifier(encoder, hidden_size=16, graph_layers=1)
+        prediction = predict_analysis(model, analysis, encoder)
+        assert prediction["top_k_nodes"][0]["node"] == "libnative.so:decrypt"
+
+
 @pytest.mark.skipif(__import__("importlib.util").util.find_spec("torch") is None,
                     reason="PyTorch is optional")
 def test_model_scores_exact_routes_and_handles_zero_paths():

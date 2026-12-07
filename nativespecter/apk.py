@@ -3,14 +3,127 @@ import json
 import zipfile
 import shutil
 import os
+import logging
 
 from .cache_utils import sha256_file
+
+
+logger = logging.getLogger(__name__)
 
 
 _ABI_PREFERENCE = (
     "arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86", "mips64", "mips",
 )
 _ABI_RANK = {abi: index for index, abi in enumerate(_ABI_PREFERENCE)}
+
+
+def _is_safe_archive_member(name):
+    path = Path(name)
+    return not path.is_absolute() and ".." not in path.parts
+
+
+_CONTAINER_SUFFIXES = (".apk", ".xapk", ".xpk", ".apks", ".apkm")
+
+
+def prepare_apk_parts(apk_path, output_dir, cache_dir=None):
+    """Return APK parts, recursively unpacking nested app containers.
+
+    Some downloaders wrap an APK set inside another APK (usually under
+    ``assets/``), and some APK sets contain another set before the split APKs.
+    Every supported archive is therefore inspected recursively.  A regular APK
+    remains part of the result, while supported archives embedded in it are
+    added as additional parts.
+    """
+    apk_path = Path(apk_path).resolve()
+    cache_root = Path(cache_dir).resolve() if cache_dir else Path(output_dir).resolve()
+    visited = set()
+
+    def unpack_member(archive, member, destination):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not destination.is_file():
+            temporary = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
+            try:
+                with archive.open(member) as source, temporary.open("wb") as target:
+                    shutil.copyfileobj(source, target)
+                os.replace(temporary, destination)
+            finally:
+                temporary.unlink(missing_ok=True)
+        return destination
+
+    def visit(path, *, is_root=False):
+        """Inspect an archive; skip invalid nested resources, but reject an invalid input APK."""
+        path = Path(path).resolve()
+        identity = str(path)
+        if identity in visited:
+            return []
+        visited.add(identity)
+
+        try:
+            with zipfile.ZipFile(path) as archive:
+                # Opening the archive validates its ZIP directory. Avoid testzip()
+                # here because it would decompress every APK entry on every scan.
+                infos = [
+                    info for info in archive.infolist()
+                    if not info.is_dir() and _is_safe_archive_member(info.filename)
+                ]
+                names = [
+                    info.filename for info in infos
+                    if info.filename.lower().endswith(_CONTAINER_SUFFIXES)
+                ]
+                has_root_manifest = any(
+                    info.filename == "AndroidManifest.xml" for info in infos
+                )
+        except (zipfile.BadZipFile, OSError, EOFError, RuntimeError) as exc:
+            if is_root:
+                raise ValueError(
+                    f"Not a valid APK/container ZIP: {path}"
+                ) from exc
+            logger.warning(
+                "Skipping invalid nested APK/container %s: %s", path, exc
+            )
+            return []
+
+        # A normal APK is itself a usable part. Nested app-set archives are
+        # inspected recursively, including APK-looking files in res/raw/.
+        parts = [path] if has_root_manifest else []
+        if not names:
+            # Preserve the top-level behavior for valid ZIP inputs. A nested
+            # ZIP without a manifest is useful only when it contains a set.
+            return parts or ([path] if is_root else [])
+
+        container_root = cache_root / "containers" / sha256_file(path)
+        try:
+            with zipfile.ZipFile(path) as archive:
+                ordered = sorted(
+                    names,
+                    key=lambda value: (
+                        Path(value).suffix.lower() != ".apk",
+                        Path(value).name != "base.apk",
+                        value,
+                    ),
+                )
+                for member in ordered:
+                    destination = container_root / Path(member)
+                    try:
+                        extracted = unpack_member(archive, member, destination)
+                    except (zipfile.BadZipFile, OSError, EOFError, RuntimeError) as exc:
+                        logger.warning(
+                            "Skipping unreadable nested member %s in %s: %s",
+                            member, path, exc,
+                        )
+                        continue
+                    parts.extend(visit(extracted, is_root=False))
+        except (zipfile.BadZipFile, OSError, EOFError, RuntimeError) as exc:
+            if is_root:
+                raise ValueError(
+                    f"Could not read APK/container ZIP: {path}"
+                ) from exc
+            logger.warning("Skipping unreadable nested container %s: %s", path, exc)
+            return []
+
+        return parts
+
+    return visit(apk_path, is_root=True)
 
 
 def _abi_sort_key(abi):

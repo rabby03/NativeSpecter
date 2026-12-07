@@ -5,6 +5,41 @@ from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
+# Threat-family names are useful for analyst metadata, but they must not be
+# used as the behavioral identity of an API.  Otherwise a benign operation
+# such as ClipboardManager.setPrimaryClip can inherit a "spyware" label from
+# the catalog and contaminate both evidence scoring and model features.
+_THREAT_FAMILY_TOKENS = (
+    "spyware", "stalkerware", "keylogger", "adware", "bloatware",
+    "backdoor", "stealer", "malware", "botnet", "wiper", "rootkit",
+    "tollfraud", "toll_fraud", "ransomware", "surveillance",
+)
+
+
+def _neutralize_catalog_record(record):
+    """Separate behavioral identity from optional threat-family metadata."""
+    item = dict(record)
+    fields = " ".join(str(item.get(key, "")) for key in ("api", "category"))
+    families = [token for token in _THREAT_FAMILY_TOKENS
+                if re.search(rf"(?:^|[_\-.]){re.escape(token)}(?:$|[_\-.])",
+                             fields.lower())]
+    item["threat_family"] = sorted(set(families))
+    category = str(item.get("category") or "")
+    for token in _THREAT_FAMILY_TOKENS:
+        category = re.sub(rf"(?:^|_){re.escape(token)}(?=_|$)", "", category,
+                          flags=re.IGNORECASE)
+    item["behavior_category"] = re.sub(r"__+", "_", category).strip("_") or "unknown"
+    # Keep the original catalog wording for analyst display, but expose a
+    # neutral description to automated evidence code.
+    item["threat_description"] = item.get("description")
+    description = str(item.get("description") or "")
+    for token in _THREAT_FAMILY_TOKENS:
+        description = re.sub(rf"\b{re.escape(token)}\b", "component", description,
+                             flags=re.IGNORECASE)
+    item["description"] = description
+    item["category"] = item["behavior_category"]
+    return item
+
 # Boundary metadata is deliberately conservative.  Sources describe where
 # data enters a route, so they do not get an exit boundary.  Sink records are
 # catalogued by malware family as well as API family, therefore a small
@@ -182,6 +217,7 @@ def _infer_sink_boundary(item):
 
 def _normalized_inventory(kind, records):
     """Attach an explicit boundary to every sink while loading the catalog."""
+    records = [_neutralize_catalog_record(record) for record in records]
     if kind != "sinks":
         return records
     normalized = []
@@ -414,6 +450,56 @@ def match_symbol(name, inventory):
                 matched.add(index)
     return [item for index, item in enumerate(inventory) if index in matched]
 
+
+def match_symbol_details(name, inventory):
+    """Return catalog matches with deterministic match provenance.
+
+    Literal aliases and canonical API names are preferred.  Wildcards,
+    package-agnostic Java aliases, and explicit ``alias_regex`` entries are
+    reported separately so downstream evidence can distinguish exact API
+    identity from a broader catalog rule.
+    """
+    exact, wildcard, java_suffix, regex = _get_inventory_matcher(inventory)
+    variants = symbol_variants(name)
+    details = {}
+
+    def add(index, mode, value):
+        record = details.setdefault(index, {"modes": set(), "values": set()})
+        record["modes"].add(mode)
+        record["values"].add(value)
+
+    for variant in variants:
+        for index in exact.get(variant, ()):
+            add(index, "exact_alias", variant)
+        for prefix, index in wildcard:
+            if variant.startswith(prefix):
+                add(index, "wildcard_alias", prefix + "*")
+        for index in java_suffix.get(variant, ()):
+            add(index, "java_alias", variant)
+        start = variant.find(".")
+        while start >= 0:
+            suffix = variant[start + 1:]
+            for index in java_suffix.get(suffix, ()):
+                add(index, "java_alias", suffix)
+            start = variant.find(".", start + 1)
+        for pattern, index in regex:
+            if pattern.fullmatch(variant):
+                add(index, "alias_regex", pattern.pattern)
+
+    result = []
+    for index, item in enumerate(inventory):
+        detail = details.get(index)
+        if not detail:
+            continue
+        result.append({
+            **item,
+            "catalog_match": {
+                "modes": sorted(detail["modes"]),
+                "values": sorted(detail["values"]),
+            },
+        })
+    return result
+
 def detect_findings(functions, imports, exports=None):
     sources = load_inventory("sources")
     sinks = load_inventory("sinks")
@@ -422,7 +508,7 @@ def detect_findings(functions, imports, exports=None):
     findings = []
     for symbol in sorted(s for s in symbols if s):
         for kind, inventory in (("source", sources), ("sink", sinks)):
-            for item in match_symbol(symbol, inventory):
+            for item in match_symbol_details(symbol, inventory):
                 # Intent.putExtra only stages a value in an Intent. It is not
                 # an external sink unless a later exported component or
                 # concrete transport operation carries the payload out.
@@ -441,11 +527,14 @@ def detect_findings(functions, imports, exports=None):
                     "api_library": item.get("library", "unknown"),
                     "library": item["library"],
                     "category": item["category"],
+                    "behavior_category": item.get("behavior_category", item["category"]),
+                    "threat_family": item.get("threat_family", []),
                     "boundary": item.get("boundary"),
                     "description": item["description"],
                     "taint_parameter": item.get("taint_parameter"),
                     "confidence": item.get("confidence", "low"),
                     "context_required": item.get("context_required", True),
-                    "evidence": "symbol_or_function_name_match",
+                    "evidence": "catalog_symbol_match",
+                    "catalog_match": item.get("catalog_match", {}),
                 })
     return findings

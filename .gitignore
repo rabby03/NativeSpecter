@@ -17,7 +17,9 @@ caches/
 output/
 outputs/
 *.txt
+!nativespecter/data/flowdroid_sources_sinks.txt
 *.apk
+!tools/flowdroid/flowdroid.jar
 
 # Generated research data and model artifacts
 dataset_split*/

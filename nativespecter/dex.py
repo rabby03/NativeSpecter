@@ -123,12 +123,26 @@ def analyze_dex(apk_path, output_dir, cache_dir=None, write_output=True):
             "resolution": "androguard_call_graph",
         })
 
+    # Some otherwise valid APKs omit the optional android:versionName
+    # attribute.  Androguard's getter indexes the manifest dictionary
+    # directly and raises KeyError in that case, which would discard the
+    # entire sample.  Version metadata is auxiliary to graph extraction, so
+    # keep analysis usable when either version field is unavailable.
+    try:
+        version_name = apk.get_androidversion_name()
+    except (AttributeError, KeyError, TypeError, ValueError):
+        version_name = None
+    try:
+        version_code = apk.get_androidversion_code()
+    except (AttributeError, KeyError, TypeError, ValueError):
+        version_code = None
+
     result = {
         "schema_version": "0.3",
         "backend": "androguard",
         "package": apk.get_package(),
-        "version_name": getattr(apk, "get_androidversion_name", apk.get_androidversion_code)(),
-        "version_code": apk.get_androidversion_code(),
+        "version_name": version_name,
+        "version_code": version_code,
         "permissions": manifest["permissions"],
         "manifest": manifest,
         "method_evidence": method_evidence,

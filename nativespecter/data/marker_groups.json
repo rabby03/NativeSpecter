@@ -1,0 +1,255 @@
+{
+  "schema_version": "1.0",
+  "description": "Central marker groups used to classify source semantics, behavior capabilities, sink boundaries, and data-bearing operations.",
+  "catalog_snapshot": {
+    "source_catalog": {
+      "file": "sources.json",
+      "records": 552,
+      "unique_apis": 552,
+      "unique_aliases": 2089,
+      "api_types": ["engine_api", "java_api", "jni", "native_or_legacy"],
+      "category_suffix_markers": ["_source", "_input", "_collection"]
+    },
+    "sink_catalog": {
+      "file": "sinks.json",
+      "records": 356,
+      "unique_apis": 356,
+      "unique_aliases": 1307,
+      "api_types": ["custom_native", "engine_api", "java_api", "jni", "native_or_legacy"],
+      "category_suffix_markers": [
+        "_control", "_output", "_persistence", "_sink", "_forwarding",
+        "_execution", "_loading", "_staging", "_collection", "_input"
+      ],
+      "boundaries": [
+        "broadcast_output", "clipboard_control", "clipboard_output", "code_execution",
+        "component_control", "device_control", "device_output", "external_share",
+        "file_control", "internal", "ipc_control", "ipc_output", "jni_bridge",
+        "log_output", "network_connection", "network_control", "network_input",
+        "network_or_ipc_output", "network_output",
+        "network_process_file_or_code_loading", "notification_output", "private_file",
+        "process_execution", "process_file_or_code_loading", "process_or_code_loading",
+        "process_persistence", "shared_storage", "telephony_control", "telephony_output"
+      ]
+    }
+  },
+  "groups": {
+    "source_data": {
+      "purpose": "Indicates that a catalog source can plausibly produce application or device data.",
+      "markers": [
+        "read", "receiv", "input", "collect", "capture", "obtain", "query",
+        "extract", "enumerat", "monitor", "observ", "inspect", "database",
+        "filesystem", "file_", "_file", "media", "message", "record", "text",
+        "event", "buffer", "memory", "payload", "content", "credential", "token",
+        "cookie", "setting", "configuration", "identity", "metadata", "state",
+        "sensor", "location", "camera", "audio", "video", "clipboard", "network",
+        "telephony", "account", "contact", "notification", "shared_storage",
+        "taint_parameter", "data", "value", "result", "signal"
+      ]
+    },
+    "behavior_shell_or_process_execution": {
+      "purpose": "Indicates shell, command, or process execution capability.",
+      "markers": [
+        "execve", "execl", "execlp", "processbuilder", "runtime_exec",
+        "process_execution", "remote_command_execution", "command_execution",
+        "shell_command"
+      ]
+    },
+    "behavior_dynamic_code_loading": {
+      "purpose": "Indicates dynamic code, library, class, or executable-memory loading.",
+      "markers": [
+        "dlopen", "dexclassloader", "loadclass", "load_dex", "loaddex",
+        "loadlibrary", "dynamic_code_loading", "executable_memory",
+        "process_or_code_loading", "code_execution"
+      ]
+    },
+    "behavior_remote_command_or_c2": {
+      "purpose": "Indicates command-and-control or remote operator capability.",
+      "markers": [
+        "c2", "command_channel", "remote_operator", "remote_command",
+        "command_input", "command_control", "botnet", "beacon",
+        "httpflood", "privmsg", "x_bot_id", "post_/api/v1/beacon",
+        "connect_%s:%d_http/1.1", "wget_http://%s/bins.sh"
+      ]
+    },
+    "behavior_flooding_or_resource_abuse": {
+      "purpose": "Indicates flooding, denial-of-service, or resource abuse capability.",
+      "markers": [
+        "ddos", "flood", "httpflood", "speedtest/upload", "speedtest/download",
+        "resource_exhaustion", "battery_drain", "speedtest/upload.php",
+        "speedtest/download?size="
+      ]
+    },
+    "behavior_destructive_file_or_device_control": {
+      "purpose": "Indicates destructive file or device operations.",
+      "markers": [
+        "ransomware", "wiper", "file_deletion", "unlink_and_remove",
+        "file_control", "device_disruption", "reboot", "mount", "umount"
+      ]
+    },
+    "behavior_persistence": {
+      "purpose": "Indicates persistence or long-lived execution capability.",
+      "markers": [
+        "boot_persistence", "background_persistence", "daemon_execution",
+        "workmanager_schedule", "persistent_daemon", "app_persistence",
+        "stalkerware_persistent"
+      ]
+    },
+    "behavior_anti_analysis": {
+      "purpose": "Indicates anti-debugging, sandbox evasion, or analysis resistance.",
+      "markers": [
+        "anti_debug", "antidebug", "sandbox_evasion", "emulator_detection",
+        "rootkit", "code_obfuscation", "process_injection"
+      ]
+    },
+    "behavior_sensitive_surveillance_collection": {
+      "purpose": "Indicates collection of sensitive user or device data.",
+      "markers": [
+        "screen_capture", "screenlogger", "accessibility", "keylogger",
+        "credential", "contact", "sms", "microphone", "camera", "clipboard",
+        "location", "notification_spyware"
+      ]
+    },
+    "sink_network_output": {
+      "purpose": "Indicates network payload transmission or exfiltration.",
+      "markers": [
+        "network_output", "networkoutput", "network_sink", "network_send",
+        "network_exfiltration", "exfiltration", "data_exfiltration",
+        "cloud_exfiltration", "c2output", "command_channel", "remote_operator",
+        "upload", "uploads", "transmit", "transmits", "sendpayload",
+        "http_output", "socket_output", "websocket_output", "external_endpoint"
+      ]
+    },
+    "sink_telephony_or_messaging": {
+      "purpose": "Indicates SMS, MMS, email, call, or message forwarding output.",
+      "markers": [
+        "sms_output", "sms_send", "mms_output", "send_sms", "send_mms",
+        "email_output", "mail_output", "email_send", "mail_send",
+        "telephony_output", "call_output", "message_forwarding"
+      ]
+    },
+    "sink_component_delivery": {
+      "purpose": "Indicates delivery through exported components, broadcasts, or IPC.",
+      "markers": [
+        "sendbroadcast", "broadcast_output", "broadcast_send", "ipc_output",
+        "binder_transaction", "intent_output", "component_output", "share_data",
+        "external_share", "cross_process_output", "interprocess_output"
+      ]
+    },
+    "sink_local_or_shared_storage": {
+      "purpose": "Indicates local staging, shared storage, or public file output.",
+      "markers": [
+        "shared_storage", "external_storage", "mediastore_output", "public_file",
+        "shared_file", "document_share", "file_output", "fileoutput", "database",
+        "sqlite", "staging"
+      ]
+    },
+    "sink_peripheral_output": {
+      "purpose": "Indicates Bluetooth, NFC, USB, or other peripheral output.",
+      "markers": [
+        "bluetooth_output", "bluetooth_send", "nfc_output", "nfc_send",
+        "usb_output", "usb_send", "peripheral_output", "hci_output"
+      ]
+    },
+    "sink_notification_or_log_output": {
+      "purpose": "Indicates notification, status-bar, or log output.",
+      "markers": [
+        "notification_output", "notification_post", "statusbar_output",
+        "log_output", "system_log"
+      ]
+    },
+    "sink_data_bearing": {
+      "purpose": "Indicates that a sink can hold, stage, store, or transmit data.",
+      "markers": [
+        "network_output", "networkoutput", "network_sink", "exfiltration", "upload",
+        "transmit", "send_data", "sendpayload", "file_output", "fileoutput",
+        "database", "sqlite", "staging", "sms", "mms", "email", "mail",
+        "clipboard_output", "shared_storage", "external_storage", "intent_output",
+        "external_share", "bluetooth_output", "nfc_output", "usb_output",
+        "peripheral_output"
+      ]
+    },
+    "source_identity_and_inventory": {
+      "purpose": "Device, application, package, usage, process, and environment inventory sources.",
+      "markers": [
+        "advertising_identifier", "app_inventory", "package_metadata", "component_inventory",
+        "app_usage", "usage_profile", "process_memory", "procfs", "sysfs",
+        "environment_detection", "device_identity", "device_information", "device_inventory"
+      ]
+    },
+    "source_browser_and_document": {
+      "purpose": "Browser, WebView, download, navigation, document, and provider sources.",
+      "markers": [
+        "browser_data", "browser_history", "browser", "history", "webview", "download", "navigation",
+        "javascript", "document", "document_stealer", "content_provider", "provider_source"
+      ]
+    },
+    "source_telephony_and_authentication": {
+      "purpose": "Call, radio, IMS, OTP, authenticator, account, and credential sources.",
+      "markers": [
+        "call_history", "call_source", "telecom_source", "call_surveillance",
+        "modem_source", "radio_source", "ril_source", "ims_source", "otp_stealer",
+        "authenticator_source", "account_profile", "credential_source", "secure_device"
+      ]
+    },
+    "source_payment_and_proximity": {
+      "purpose": "Wallet, payment, NFC, secure-element, Bluetooth, Wi-Fi, and USB sources.",
+      "markers": [
+        "wallet_source", "wallet", "payment", "nfc_secure_element", "nfc_source",
+        "bluetooth_input", "wifi_network_input", "usb_input", "proximity_identity"
+      ]
+    },
+    "sink_command_and_control": {
+      "purpose": "Command channels, remote control, and controller input sinks.",
+      "markers": [
+        "command_and_control", "command_channel", "remote_command", "c2",
+        "controller", "remote_ui_control", "environment_control"
+      ]
+    },
+    "sink_persistence_and_concealment": {
+      "purpose": "Persistence, concealment, background execution, and local staging sinks.",
+      "markers": [
+        "persistence", "background_service", "boot_persistence", "scheduled_work",
+        "daemon_execution", "native_persistence", "concealment", "local_staging",
+        "tracking_persistence"
+      ]
+    },
+    "sink_ui_and_automation": {
+      "purpose": "Overlay, display, browser redirection, input automation, and UI control sinks.",
+      "markers": [
+        "overlay", "fullscreen_display", "browser_redirect", "ui_automation",
+        "input_injection", "window_input", "accessibility", "activity_control"
+      ]
+    },
+    "sink_device_and_policy_control": {
+      "purpose": "Device administration, policy, environment, radio, and system control sinks.",
+      "markers": [
+        "device_admin", "device_policy", "system_configuration", "environment_control",
+        "android_service_control", "native_device_control", "radio_control",
+        "modem_control", "ril_control", "ims_control", "binder_control",
+        "hal_"
+      ]
+    },
+    "sink_peripheral_and_interception": {
+      "purpose": "Wireless, USB, VPN, interception, and peripheral-control sinks.",
+      "markers": [
+        "bluetooth_control", "wifi_control", "usb_control", "nfc_secure_element_control",
+        "vpn_interception", "interception", "peripheral_control"
+      ]
+    },
+    "sink_bridge_and_callback": {
+      "purpose": "Java/native bridges, callbacks, Binder forwarding, and cross-language output.",
+      "markers": [
+        "to_java_bridge", "to_native_bridge", "native_callback", "callback_output",
+        "method_registration", "native_to_java", "java_to_native", "binder_output",
+        "java_to_java_forwarding"
+      ]
+    },
+    "sink_transform_and_archive": {
+      "purpose": "Encoding, obfuscation, compression, archiving, and module-loading sinks.",
+      "markers": [
+        "encoding", "obfuscation", "archive", "process_archive", "module_loading",
+        "dynamic_code_loading", "executable_memory"
+      ]
+    }
+  }
+}

@@ -14,25 +14,22 @@ def main():
     p = commands.add_parser("inspect", help="Inspect ELF metadata and dynamic symbols")
     p.add_argument("elf")
 
-    p = commands.add_parser("analyze", help="Analyze a .so or extract/analyze native libraries from APK")
+    p = commands.add_parser("analyze", help="Analyze a .so or APK/XAPK/XPK/APKS/APKM container")
     p.add_argument("input")
     p.add_argument("--out", default="nativespecter-results")
     p.add_argument(
         "--ghidra", action="store_true",
         help="Opt into slow Ghidra native recovery; the default uses Radare2",
     )
+    p.add_argument(
+        "--ghidra-timeout", type=int, default=180, metavar="SECONDS",
+        help="Ghidra timeout per native library (default: 180 seconds)",
+    )
     p.add_argument("--no-ghidra", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument(
-        "--full", action="store_true",
-        help="Keep detailed auxiliary reports; default output is the minimal model view",
-    )
-    p.add_argument(
-        "--fast", action="store_true", help=argparse.SUPPRESS,
-    )
     p.add_argument("--workers", type=int, help="Parallel native ABI workers for APK analysis")
     p.add_argument(
-        "--max-paths", type=int, default=500,
-        help="Maximum candidate paths to emit (default: 500)",
+        "--max-paths", type=int, default=None,
+        help="Optional maximum candidate paths to emit (default: unlimited)",
     )
     p.add_argument(
         "--path-cutoff", type=int, default=None,
@@ -40,7 +37,7 @@ def main():
     )
     p.add_argument(
         "--unbounded-paths", action="store_true",
-        help="Disable the default path-count limit (hop search is already unlimited)",
+        help="Compatibility flag; path-count search is unlimited by default",
     )
     p.add_argument(
         "--set-label",
@@ -93,8 +90,16 @@ def main():
     p = commands.add_parser("classify", help="Classify an analysis and score its candidate paths")
     p.add_argument("analysis_json")
     p.add_argument("--model", required=True, help="Graph/path model checkpoint")
-    p.add_argument("--threshold", type=float, default=0.5)
+    p.add_argument("--threshold", type=float, default=None,
+                   help="Override the validation-selected checkpoint threshold")
     p.add_argument("--device", default="cpu")
+
+    p = commands.add_parser(
+        "calibrate-evidence",
+        help="Fit an evidence-score calibration curve from reviewed path JSON",
+    )
+    p.add_argument("input", help="JSON list or analysis report containing labeled paths")
+    p.add_argument("--out", default="evidence-calibration.json")
 
     args = parser.parse_args()
     if args.command == "analyze" and args.unbounded_paths:
@@ -109,21 +114,17 @@ def main():
         input_path = Path(args.input)
         out_dir = Path(args.out)
         use_ghidra = bool(args.ghidra and not args.no_ghidra)
-        compact = not args.full
-        if input_path.suffix.lower() == ".apk":
+        if input_path.suffix.lower() in {".apk", ".xapk", ".xpk", ".apks", ".apkm"}:
             result, result_path = analyze_apk(
                 input_path, out_dir, use_ghidra=use_ghidra,
                 sample_label=args.set_label, sample_class=args.sample_class,
-                sample_family=args.sample_family, fast=compact,
-                write_graphs=args.full, workers=args.workers,
+                sample_family=args.sample_family, workers=args.workers,
                 max_paths=args.max_paths, path_cutoff=args.path_cutoff,
+                ghidra_timeout=args.ghidra_timeout,
             )
             stats = result["statistics"]
             print(f"[+] {input_path}")
             print(f"    Analysis: {result_path}")
-            print(f"    Source/sink: {out_dir / 'modular' / 'findings' / 'source_sink.json'}")
-            if args.full:
-                print(f"    Graph: {out_dir / 'modular' / 'graphs' / 'graph.html'}")
             print(f"    Functions={stats['function_count']} Edges={stats['edge_count']} "
                   f"Sources={stats['source_count']} Sinks={stats['sink_count']} "
                   f"CandidatePaths={stats.get('candidate_path_count', 0)}")
@@ -140,9 +141,9 @@ def main():
             result, result_path = analyze_library(
                 library, result_dir, use_ghidra=use_ghidra,
                 sample_label=args.set_label, sample_class=args.sample_class,
-                sample_family=args.sample_family, fast=compact,
-                write_graphs=args.full, max_paths=args.max_paths,
+                sample_family=args.sample_family, max_paths=args.max_paths,
                 path_cutoff=args.path_cutoff,
+                ghidra_timeout=args.ghidra_timeout,
             )
             stats = result["statistics"]
             print(f"[+] {library}")
@@ -169,12 +170,30 @@ def main():
 
     if args.command == "classify":
         from .ml import load_analysis, load_checkpoint, predict_analysis
-        model, encoder, _checkpoint = load_checkpoint(args.model, device=args.device)
+        model, encoder, checkpoint = load_checkpoint(args.model, device=args.device)
+        threshold = args.threshold
+        if threshold is None:
+            threshold = (checkpoint.get("detection", {}) or {}).get("threshold", 0.5)
         prediction = predict_analysis(
             model, load_analysis(args.analysis_json), encoder,
-            threshold=args.threshold, device=args.device,
+            threshold=threshold, device=args.device,
         )
         print(json.dumps(prediction, indent=2, ensure_ascii=False))
+        return
+
+    if args.command == "calibrate-evidence":
+        from .evidence_calibration import fit_evidence_calibration
+        with open(args.input, encoding="utf-8") as stream:
+            value = json.load(stream)
+        records = value if isinstance(value, list) else (
+            value.get("candidate_paths", value.get("paths", []))
+            if isinstance(value, dict) else []
+        )
+        calibration = fit_evidence_calibration(records)
+        output = Path(args.out)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(calibration, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(calibration, indent=2))
         return
 
     with open(args.analysis_json, encoding="utf-8") as stream:

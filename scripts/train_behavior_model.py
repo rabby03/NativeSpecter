@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Train the behavior-subgraph model without APK/report leakage."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from nativespecter.training import train_behavior_model
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset", default="dataset",
+                        help="dataset root or pre-split root (train/validation/test)")
+    parser.add_argument("--output", default="models/behavior_graph.pt")
+    parser.add_argument("--epochs", type=int, default=20,
+                        help="total target epochs; when resuming, must exceed checkpoint epoch")
+    parser.add_argument("--resume", metavar="CHECKPOINT",
+                        help="resume training from a saved checkpoint")
+    parser.add_argument("--seed", type=int, default=1337)
+    parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--max-paths", type=int, default=None,
+                        help="optional maximum candidate paths per APK (default: unlimited)")
+    parser.add_argument("--limit-per-class", type=int, default=None)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--ghidra-timeout", type=int, default=180, metavar="SECONDS",
+                        help="Ghidra timeout per native library (default: 180 seconds)")
+    parser.add_argument("--ghidra", action="store_true",
+                        help="use Ghidra native recovery during training analysis")
+    parser.add_argument("--full-native", action="store_true",
+                        help="use Radare2 'aaa' instead of default 'aa; aac' while analyzing APKs")
+    parser.add_argument("--extracted", action="store_true",
+                        help="train directly from labeled analysis.json files; do not analyze APKs")
+    args = parser.parse_args()
+    metadata = train_behavior_model(
+        args.dataset, args.output, epochs=args.epochs, seed=args.seed,
+        workers=args.workers, max_paths=args.max_paths, device=args.device,
+        limit_per_class=args.limit_per_class, ghidra_timeout=args.ghidra_timeout,
+        use_ghidra=args.ghidra,
+        full_native=args.full_native,
+        resume=args.resume,
+        extracted=args.extracted,
+    )
+    print(json.dumps(metadata, indent=2))
+
+
+if __name__ == "__main__":
+    main()

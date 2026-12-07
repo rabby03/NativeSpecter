@@ -1,7 +1,8 @@
 import json
 
 from nativespecter.evidence import (
-    classify_sink_boundary, enrich_paths, score_path_evidence, sink_semantics,
+    classify_sink_boundary, enrich_paths,
+    score_path_evidence, sink_semantics,
 )
 from nativespecter.inventory import load_inventory
 
