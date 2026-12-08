@@ -101,7 +101,13 @@ def analyze_library(binary_path, output_dir, use_ghidra=False, sample_label=None
         if path.get("path_role") == "primary_detection"
     ]
     timings["paths"] = round(time.perf_counter() - stage_started, 3)
-    unified_graph = {}
+    # Keep the canonical graph in sync with the call graph used for route
+    # discovery.  This preserves directed JNI boundaries instead of exposing
+    # an empty/legacy-only graph to downstream consumers.
+    unified_graph = build_unified_graph(
+        functions, edges, fallback_file=str(binary_path),
+        fallback_container=binary_path.name,
+    )
     behavior_subgraph = build_behavior_subgraph(
         functions, edges, findings, paths=paths, apk_name=binary_path.name,
         permission_api_map=load_permission_api(),
@@ -303,7 +309,13 @@ def analyze_apk(apk_path, output_dir, use_ghidra=False, sample_label=None,
     ]
     timings["graph_and_paths"] = round(time.perf_counter() - stage_started, 3)
     static_features = {}
-    unified_graph = {}
+    # ``edges`` already contains native calls plus the resolved JNI bridge
+    # edges.  Build the public unified graph from that complete directed set
+    # so Java->native and native->Java transitions remain distinct.
+    unified_graph = build_unified_graph(
+        functions, edges, fallback_file=str(apk_path),
+        fallback_container=apk_path.name,
+    )
     behavior_subgraph = build_behavior_subgraph(
         functions, edges, findings, permissions=java_data.get("permissions", []),
         components=java_data.get("manifest", {}).get("components", []),
