@@ -1,0 +1,61 @@
+[
+  {
+    "name": "camera_preview_only",
+    "path_label": "benign",
+    "nodes": ["camera.read", "preview.render"],
+    "source": {"api": "CameraFrames", "symbol": "camera.read", "category": "camera_input"},
+    "sink": {"api": "SurfaceView", "symbol": "preview.render", "boundary": "device_output"}
+  },
+  {
+    "name": "microphone_speech_recognition",
+    "path_label": "benign",
+    "nodes": ["microphone.read", "speech.recognize"],
+    "source": {"api": "MicrophoneAudio", "symbol": "microphone.read", "category": "microphone_input"},
+    "sink": {"api": "SpeechRecognizer", "symbol": "speech.recognize", "boundary": "internal"}
+  },
+  {
+    "name": "clipboard_internal_processing",
+    "path_label": "benign",
+    "nodes": ["clipboard.read", "editor.update"],
+    "source": {"api": "ClipboardRead", "symbol": "clipboard.read", "category": "clipboard_input"},
+    "sink": {"api": "TextEditor", "symbol": "editor.update", "boundary": "internal"}
+  },
+  {
+    "name": "network_connection_only",
+    "path_label": "benign",
+    "nodes": ["location.read", "HttpURLConnection.connect"],
+    "source": {"api": "LocationRead", "symbol": "location.read", "category": "location_input"},
+    "sink": {"api": "connect", "symbol": "HttpURLConnection.connect", "boundary": "network_connection"}
+  },
+  {
+    "name": "intent_staging_without_delivery",
+    "path_label": "benign",
+    "nodes": ["contact.read", "Intent.putExtra"],
+    "source": {"api": "ContactsRead", "symbol": "contact.read", "category": "contact_input"},
+    "sink": {"api": "Intent.putExtra", "symbol": "Intent.putExtra", "boundary": "internal"}
+  },
+  {
+    "name": "camera_network_upload",
+    "path_label": "malicious",
+    "nodes": ["camera.read", "upload.send"],
+    "source": {"api": "CameraFrames", "symbol": "camera.read", "category": "camera_input"},
+    "sink": {"api": "NetworkUpload", "symbol": "upload.send", "boundary": "network_output"},
+    "data_flow": {"data_flow_supported": true, "potential_exfiltration": true}
+  },
+  {
+    "name": "microphone_c2_upload",
+    "path_label": "malicious",
+    "nodes": ["microphone.read", "c2.send"],
+    "source": {"api": "MicrophoneAudio", "symbol": "microphone.read", "category": "microphone_input"},
+    "sink": {"api": "C2Output", "symbol": "c2.send", "boundary": "network_output"},
+    "data_flow": {"data_flow_supported": true, "potential_exfiltration": true}
+  },
+  {
+    "name": "contacts_sms_forward",
+    "path_label": "malicious",
+    "nodes": ["contacts.read", "SmsManager.sendTextMessage"],
+    "source": {"api": "ContactsRead", "symbol": "contacts.read", "category": "contact_input"},
+    "sink": {"api": "SmsSend", "symbol": "SmsManager.sendTextMessage", "boundary": "telephony_output"},
+    "data_flow": {"data_flow_supported": true, "potential_exfiltration": true}
+  }
+]

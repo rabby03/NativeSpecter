@@ -1,130 +1,159 @@
+
+from __future__ import annotations
+
 import json
-import networkx as nx
+import gzip
 from pathlib import Path
-from .graph import build_call_graph
+from typing import Any
 
 
+CANONICAL_ANALYSIS_KEYS = (
+    "findings",
+    "functions",
+    "edges",
+    "unified_graph",
+    "candidate_paths",
+    "candidate_graph",
+    "behavior_subgraph",
+    "permissions",
+    "components",
+)
+
+
+_REMOVED_FLOW_REPORT_FIELDS = {
+    "flow_status", "proof_level", "byte_flow_detected", "byte_flow",
+}
 _INSTRUCTION_KEYS = {
     "instruction", "instructions", "instruction_addresses",
     "assembly", "disassembly", "instruction_text",
 }
 
 
-def strip_instruction_fields(value):
-    """Return a report-safe copy without assembly/instruction payloads."""
+def _strip_report_fields(value: Any) -> Any:
+    """Remove bulky/deprecated fields from consumer-facing reports."""
     if isinstance(value, dict):
         return {
-            key: strip_instruction_fields(child)
+            key: _strip_report_fields(child)
             for key, child in value.items()
-            if key not in _INSTRUCTION_KEYS
+            if key not in _REMOVED_FLOW_REPORT_FIELDS
+            and key not in _INSTRUCTION_KEYS
         }
     if isinstance(value, list):
-        return [strip_instruction_fields(item) for item in value]
+        return [_strip_report_fields(item) for item in value]
     return value
 
 
-def _compact_record(record, keys):
-    if not isinstance(record, dict):
-        return record
-    return {key: record[key] for key in keys if key in record and record[key] is not None}
+def strip_removed_flow_report_fields(value):
+    """Compatibility helper used by the decomposed report writer."""
+    if isinstance(value, dict):
+        return {
+            key: strip_removed_flow_report_fields(child)
+            for key, child in value.items()
+            if key not in _REMOVED_FLOW_REPORT_FIELDS
+        }
+    if isinstance(value, list):
+        return [strip_removed_flow_report_fields(item) for item in value]
+    return value
 
 
-def canonical_analysis(result):
-    """Build the canonical analysis view without duplicated graph/path data."""
-    analysis = strip_instruction_fields(result)
-    analysis.pop("unified_graph", None)
-    analysis.pop("permissions", None)
-    advanced = analysis.get("advanced_static")
-    if isinstance(advanced, dict):
-        advanced.pop("paths", None)
-    return analysis
+def compact_candidate_path(path):
+    """Keep the path evidence needed by reports and model inference."""
+    if not isinstance(path, dict):
+        return path
+    return _strip_report_fields(path)
 
 
-def _graph_for_result(result):
-    if result.get("classification") != "potential_malicious_activity":
-        graph = build_call_graph(result.get("functions", []), result.get("edges", []))
-        sources = {f["symbol"] for f in result.get("findings", []) if f["kind"] == "source"}
-        sinks = {f["symbol"] for f in result.get("findings", []) if f["kind"] == "sink"}
-        return graph, sources, sinks
+def compact_analysis(result: dict[str, Any]) -> dict[str, Any]:
+    """Build the model-compatible compact analysis view.
 
-    graph = nx.DiGraph()
-    sources, sinks = set(), set()
-    for path in result.get("paths", []):
-        nodes = path.get("nodes", []) or path.get("route", {}).get("steps", [])
-        source = path.get("source", {}).get("symbol")
-        sink = path.get("sink", {}).get("symbol")
-        if source:
-            sources.add(source)
-        if sink:
-            sinks.add(sink)
-        for node in nodes:
-            graph.add_node(node)
-        graph.add_edges_from(zip(nodes, nodes[1:]))
-    return graph, sources, sinks
+    Unlike the legacy fast-static exporter, this preserves the persisted
+    behavior and candidate graphs consumed by the current checkpoint.
+    """
+    if not isinstance(result, dict):
+        raise TypeError("Analysis result must be a dictionary.")
+    path_fields = {
+        "path_id", "nodes", "source", "sink", "boundary",
+        "boundary_evidence", "data_flow", "sink_semantics",
+        "alias_analysis", "path_role", "path_role_reason",
+        "execution_evidence", "persistence_evidence", "reachability",
+        "localization_score", "localized_nodes", "localized_methods",
+        "localized_classes",
+        "path_label", "malicious", "label", "route_exact",
+        "edge_ambiguity_count",
+    }
+    top_level_fields = {
+        "schema_version", "input", "backend", "native_backend",
+        "training_sample", "sample_label",
+        "manifest", "permissions", "components", "behavior_subgraph",
+        "candidate_graph", "source_sink_graph", "findings",
+        "candidate_paths", "detection_paths", "static_flow",
+    }
+    compact = {
+        key: _strip_report_fields(value)
+        for key, value in result.items()
+        if key in top_level_fields
+    }
+    for key in ("candidate_paths", "detection_paths"):
+        paths = compact.get(key)
+        if isinstance(paths, list):
+            compact[key] = [
+                {
+                    path_key: path_value
+                    for path_key, path_value in path.items()
+                    if path_key in path_fields
+                }
+                for path in paths
+                if isinstance(path, dict)
+            ]
+    compact.setdefault("permissions", [])
+    compact.setdefault("components", [])
+    compact.setdefault("behavior_subgraph", {})
+    compact.setdefault("candidate_graph", {})
+    return compact
 
-def write_json(result, output_path):
+
+def write_json(
+    result: dict[str, Any],
+    output_path: str | Path,
+    validate: bool = True,
+    compact: bool = False,
+) -> Path:
+    """
+    Save the complete canonical analysis.json.
+
+    Preserves all analysis fields and their contents while using compact
+    JSON separators to reduce disk usage. No filtering, path reduction, or
+    graph reconstruction is performed.
+    """
+
+    if not isinstance(result, dict):
+        raise TypeError("Analysis result must be a dictionary.")
+
+    if validate:
+        missing = [
+            key
+            for key in CANONICAL_ANALYSIS_KEYS
+            if key not in result
+        ]
+
+        if missing:
+            raise ValueError(
+                "Cannot save incomplete canonical analysis. "
+                f"Missing fields: {', '.join(missing)}"
+            )
+
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as stream:
-        json.dump(result, stream, indent=2)
 
-def write_dot(result, output_path):
-    output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    graph, sources, sinks = _graph_for_result(result)
-    for node in graph:
-        if node in sources:
-            graph.nodes[node]["color"] = "#22c55e"
-            graph.nodes[node]["style"] = "filled"
-            graph.nodes[node]["fillcolor"] = "#dcfce7"
-        elif node in sinks:
-            graph.nodes[node]["color"] = "#ef4444"
-            graph.nodes[node]["style"] = "filled"
-            graph.nodes[node]["fillcolor"] = "#fee2e2"
-    try:
-        from networkx.drawing.nx_pydot import write_dot
-        # pydot treats ':' as a port separator in unquoted node identifiers;
-        # Android descriptors and qualified native symbols commonly contain
-        # it.  Use safe DOT identifiers while preserving the original name as
-        # a label and in the JSON reports.
-        safe_names = {node: f"node_{index}" for index, node in enumerate(graph.nodes())}
-        dot_graph = nx.DiGraph()
-        for original, safe in safe_names.items():
-            attrs = {"label": str(original).replace(":", "_")}
-            if original in sources:
-                attrs.update(color="#22c55e", style="filled", fillcolor="#dcfce7")
-            elif original in sinks:
-                attrs.update(color="#ef4444", style="filled", fillcolor="#fee2e2")
-            dot_graph.add_node(safe, **attrs)
-        for caller, callee in graph.edges():
-            dot_graph.add_edge(safe_names[caller], safe_names[callee])
-        write_dot(dot_graph, output_path)
-    except ImportError as exc:
-        raise RuntimeError("DOT export requires pydot and Graphviz: pip install pydot") from exc
+    opener = gzip.open if output_path.suffix == ".gz" else open
+    with opener(output_path, "wt", encoding="utf-8") as file:
+        json.dump(
+            _strip_report_fields(result) if compact else result,
+            file,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            default=str,
+        )
+        file.write("\n")
 
-def write_html(result, output_path):
-    output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        from pyvis.network import Network
-    except ImportError as exc:
-        raise RuntimeError("HTML export requires pyvis: pip install pyvis") from exc
-    graph, sources, sinks = _graph_for_result(result)
-    net = Network(height="850px", width="100%", directed=True, bgcolor="#111827", font_color="#f9fafb")
-    for node, attrs in graph.nodes(data=True):
-        color = "#22c55e" if node in sources else "#ef4444" if node in sinks else "#64748b"
-        details = [str(node)]
-        for key in ("file", "source_file", "class_path", "container", "signature"):
-            value = attrs.get(key)
-            if value and str(value) not in details:
-                details.append(f"{key}: {value}")
-        net.add_node(node, label=f"{node}\n{attrs.get('class_path') or attrs.get('source_file') or attrs.get('file') or ''}",
-                     title="<br>".join(details), color=color)
-    for caller, callee, attrs in graph.edges(data=True):
-        edge_details = [str(attrs.get("site", ""))]
-        for key in ("caller_file", "caller_source_file", "callee_file", "callee_source_file"):
-            if attrs.get(key):
-                edge_details.append(f"{key}: {attrs[key]}")
-        net.add_edge(caller, callee, arrows="to", title="<br>".join(x for x in edge_details if x))
-    net.set_options('{"physics":{"enabled":true},"interaction":{"hover":true,"navigationButtons":true,"keyboard":true}}')
-    net.write_html(str(output_path), open_browser=False)
+    return output_path

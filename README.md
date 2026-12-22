@@ -6,7 +6,8 @@ It combines:
 
 - Androguard for Java/Dex API calls and call graphs.
 - ELF parsing for native imports, exports, and dependencies.
-- Ghidra Headless for native functions and direct call references.
+- Radare2/r2pipe for lightweight native functions and direct call references.
+- Optional Ghidra Headless for deeper native recovery.
 - JNI and Java/native API matching.
 - A focused device-information source and potential-sink inventory.
 - Candidate source-to-sink path discovery.
@@ -18,11 +19,11 @@ The result is static call-graph reachability. It is not a byte-level taint engin
 
 - Python 3.9+
 - `pyelftools`
-- `networkx`
 - `androguard` for APK Java/Dex analysis
 - `pyvis` for HTML graphs
 - `pydot` and Graphviz for DOT graphs
-- Ghidra 10.4+ or 11/12 for native function and call recovery
+- Radare2 (`r2`) and the Python `r2pipe` bridge for native call recovery
+- Optional Ghidra 10.4+ or 11/12 for deeper native recovery
 
 Install the Python dependencies:
 
@@ -32,13 +33,69 @@ source .venv/bin/activate
 pip install -e ".[all]"
 ```
 
-Set Ghidra before a full analysis:
+Set Ghidra only when opting into the slower backend:
 
 ```bash
 export GHIDRA_HOME="$HOME/tools/ghidra"
 ```
 
 `GHIDRA_HOME` must contain `support/analyzeHeadless`.
+
+## Train and run the malware/path model
+
+The optional PyTorch model uses the full unified Java/native graph for an
+APK-level malware score and scores each existing `candidate_paths` route
+independently. It does not replace NativeSpecter's deterministic source/sink
+path discovery. Install the model dependency with:
+
+```bash
+pip install -e ".[ml]"
+```
+
+Use reviewed `sample_label` values (`benign` or `malicious`) in each analysis
+or in its `modular/training/labels.json` sidecar. Train from a directory of
+analysis outputs or a JSONL manifest:
+
+```bash
+python scripts/train_malware_model.py \
+  --dataset ./labeled-analyses \
+  --output ./models/nativespecter.pt
+```
+
+Classify a full analysis and return only paths whose learned score crosses
+the threshold:
+
+```bash
+nativespecter classify ./results/modular/analysis/analysis.json \
+  --model ./models/nativespecter.pt
+```
+
+Generate an evidence-grounded explanation from the classifier/report JSON:
+
+```bash
+python scripts/explain_malware.py \
+  --analysis ./results/modular/analysis/analysis.json \
+  --prediction ./prediction.json
+```
+
+This prints a normalized human-readable summary and short malicious-path routes
+(`route -> route2 -> ...`). To also request a local Qwen explanation:
+
+```bash
+pip install -e ".[explain]"
+python scripts/explain_malware.py \
+  --analysis ./results/modular/analysis/analysis.json \
+  --prediction ./prediction.json \
+  --model-name Qwen/Qwen3-0.6B
+```
+
+The LLM receives only detector verdict and selected evidence. It is not used to
+invent or search paths.
+
+The classifier uses the indexed `graph` field and falls back to function/edge
+records for older reports. With no candidate paths it still returns an APK-level graph
+verdict, but reports `no_candidate_path` or `analysis_incomplete` rather than
+inventing a malicious route.
 
 ## Analyze an APK
 
@@ -70,24 +127,74 @@ The command automatically:
 2. Builds the Java/API call graph with Androguard.
 3. Extracts every `lib/<abi>/*.so` library.
 4. Inspects native ELF metadata and symbols.
-5. Runs Ghidra for native function and direct-call recovery.
+5. Runs Radare2 for native function and direct-call recovery.
 6. Matches source and sink APIs.
 7. Searches candidate Java-to-Java, Java-to-native, native-to-native, and native-to-Java routes when graph edges connect those domains.
 8. Writes the fixed APK-level output files.
 
-If Ghidra is unavailable or too slow, Java/Dex and ELF-symbol analysis still complete:
+If Radare2/r2pipe is unavailable, Java/Dex and ELF-symbol fallback analysis still complete:
 
 ```bash
-nativespecter analyze ./app.apk --no-ghidra --out ./results
+nativespecter analyze ./app.apk --out ./results
+```
+
+The command uses one static graph mode for training and classification. It uses
+Androguard plus Radare2 native recovery and writes only the indexed graph,
+findings, candidate paths, and labels required by the model:
+
+```bash
+nativespecter analyze ./app.apk --out ./results
+```
+
+Ghidra is optional and is enabled only with `--ghidra` when deeper native
+recovery is required.
+
+Candidate paths are restricted to routes whose source can plausibly provide
+data and whose sink is classified as an external data exit or exfiltration
+channel. Entry points, process/timing controls, and generic memory-copy
+helpers remain in the complete findings report but do not create candidate
+routes. The CLI defaults to at most 500 paths while keeping hop search
+unlimited. Set `--path-cutoff N` when a bounded search is preferred. Use
+`--unbounded-paths` when the 500-path limit should also be removed.
+The single graph mode selects the shortest deterministic route for each
+matching source/sink pair. Direct Python API callers can still pass `None` for
+either limit when they require unbounded search.
+
+The evidence score is an exfiltration/boundary score, not a malware-intent or
+capability score. A camera, microphone, location, clipboard, or keyboard
+source is not suspicious by itself. A route becomes stronger only when the
+catalogued source reaches a classified data-bearing boundary, especially a
+confirmed network, telephony, or peripheral egress. Call-graph reachability
+still does not prove that source bytes reach the sink; reports preserve the
+catalog match mode (`exact_alias`, `java_alias`, wildcard, or regex) so each
+finding can be audited.
+
+To inspect the emitted routes grouped by sink behavior category:
+
+```bash
+nativespecter paths ./results/modular/analysis/analysis.json --by-category
+```
+
+Use `--by-api` for sink-API groups, or combine both options for category →
+API groups:
+
+```bash
+nativespecter paths ./results/modular/analysis/analysis.json --by-api
+nativespecter paths ./results/modular/analysis/analysis.json --by-category --by-api
 ```
 
 ## Fixed APK outputs
 
 The output directory always uses these names:
 
+Fast mode writes a compact subset: `analysis.json`, source/sink findings,
+candidate paths, labels, manifest, summary, features, and provenance. The
+detailed IR, points-to, graph, and auxiliary reports are emitted only by the
+full analysis mode.
+
 ```text
-analysis.json       Complete analysis with one shortest route per source/sink pair.
-labels.json         Unlabeled analyst-review sidecar for human malware/benign decisions.
+analysis.json       Compact or detailed analysis with semantic candidate routes.
+labels.json         Sample-level training metadata; no placeholder per-path labels.
 suspicous_source_to_sink.dot
                     Graphviz graph of the minimal suspicious routes.
 suspicous_source_to_sink.html
@@ -96,6 +203,7 @@ java_graph.json     Androguard Java/Dex graph.
 graph.json          Unified Java/native graph.
 graph.dot           Graphviz representation.
 graph.html          Interactive graph visualization.
+```
 
 Additional additive outputs:
 
@@ -107,7 +215,7 @@ jni_bridges.json          Resolved and unresolved JNI evidence.
 external_boundaries.json  Sink boundary/channel classifications.
 summary.json              Compact analysis summary.
 errors.json               Recoverable backend and Ghidra errors.
-provenance.json           Input hash, runtime, backend, and timestamp.
+provenance.json           Input hash, Python/platform, backend, and timestamp.
 ir.json                   Normalized IR-like functions, operations, and invocations.
 points_to.json            Register aliases and abstract allocation summaries.
 registered_jni.json       RegisterNatives evidence and method mappings.
@@ -130,13 +238,12 @@ kept for compatibility.
 `lifecycle_resolution.json`, `ir.json`, `points_to.json`, `reflection_resolution.json`,
 `dynamic_loading_resolution.json`, `flow.json`, and `labels.json`, with
 `index.json` describing the files.
-```
 
 Native per-library reports are stored below ABI/library directories and contain:
 
 ```text
 elf.json
-ghidra_graph.json   When Ghidra succeeds.
+ghidra_graph.json   When Ghidra succeeds in opt-in full mode.
 analysis.json
 ```
 
@@ -149,11 +256,9 @@ nativespecter graph ./results/modular/analysis/analysis.json --format html --out
 nativespecter graph ./results/modular/analysis/analysis.json --format dot --out graph.dot
 ```
 
-The path search defaults to a maximum path length of 12 edges and 500 paths:
-
-```bash
-nativespecter paths ./results/modular/analysis/analysis.json --max-paths 1000 --cutoff 20
-```
+Candidate paths are limited to sinks classified as external data exits or
+exfiltration channels. The CLI uses a path-count limit by default while hop
+search remains unlimited.
 
 ## Analyze an ELF directly
 
@@ -263,6 +368,7 @@ nativespecter/
   analyzer.py            APK, Java, and native orchestration
   dex.py                 Androguard Java/Dex graph extraction
   elf.py                 ELF metadata and symbol extraction
+  radare2.py             Lightweight Radare2 native call-graph extraction
   ghidra.py              Ghidra Headless integration
   graph.py               Unified graph and source/sink paths
   inventory.py           API matching and finding generation
@@ -286,3 +392,110 @@ These fields are available in `analysis.json` and
 `modular/findings/source_sink.json` under `jni`, `static_features`,
 `static_flow`, and each path's `alias_analysis`. Candidate paths remain review
 findings, not confirmed malware or taint flows.
+
+### Train and detect with the graph model
+
+The complete training pipeline uses `dataset/Goodware` and `dataset/Malware` by
+default. It creates deterministic train/validation/test splits when the input
+dataset is flat, caches APK analyses, and writes the checkpoint and evaluation
+reports under `.nativespecter/`:
+
+For every APK, training runs the single static graph mode without Ghidra,
+external taint engines, or visualization generation. Each sample retains only
+`modular/analysis/training.json`, containing only the indexed graph, model
+evidence, candidate paths, and sample label. The full `analysis.json` is not
+created by the training pipeline. The training report stores just the
+subset consumed by the trainer (behavior/candidate/source-sink graphs,
+permissions, components, findings, labels, and source/sink routes); report-only
+metadata is omitted to keep caches small. Graph edges reference their endpoints
+by node position (`edge_encoding: "node_index"`), and repeated node/endpoint
+identities are stored once. Older string-encoded caches remain readable.
+
+Cached training analyses are stored separately per split and class, using the
+same layout as standalone analyzer reports:
+
+```text
+.nativespecter/analyses/train/benign/<sha256>/modular/analysis/training.json
+.nativespecter/analyses/train/malicious/<sha256>/modular/analysis/training.json
+.nativespecter/analyses/validation/.../modular/analysis/training.json
+.nativespecter/analyses/test/.../modular/analysis/training.json
+```
+
+Analyses created by older versions in the split-only
+(`analyses/<split>/<sha256>/modular/analysis/training.json`), short-digest, or
+flat (`analyses/<sha256>/`) layouts are still reused; when a legacy analysis is
+encountered it is promoted into the split/class layout.
+
+Training can also run directly from an analyses directory without the original
+APKs. Point `--dataset` at a tree containing
+`<split>/<class>/<digest>/modular/analysis/training.json`; the trainer detects
+the cached reports and skips APK discovery/loading. For example:
+
+```bash
+python scripts/train_behavior_model.py \
+  --dataset /path/to/analyses \
+  --output models/behavior_graph.pt
+```
+
+Use `--extracted` to force analysis-only loading when a directory contains
+both APKs and analyses.
+
+Use `--xaidroid` to train the graph-attention variant. It keeps APK-level
+malware classification as the main objective and gives the weakly supervised
+malicious-path objective extra weight, so predictions emphasize malicious
+routes rather than code-localization labels. This adaptation does not require
+the paper's manually tagged method/class localization dataset.
+
+```bash
+python scripts/train_behavior_model.py \
+  --dataset /path/to/dataset \
+  --output models/xaidroid_behavior.pt \
+  --xaidroid
+```
+
+The research pipelines use the default lightweight native backend and do not
+require Ghidra.
+
+```bash
+python scripts/train_pipeline.py
+```
+
+For a quick smoke run, limit the number of APKs per class:
+
+```bash
+python scripts/train_pipeline.py --limit-per-class 3 --epochs 10
+```
+
+The separate detector accepts one APK and a trained checkpoint. It writes the
+analysis, model prediction, and model-scored path report:
+
+```bash
+python scripts/detect_pipeline.py path/to/app.apk
+python scripts/detect_pipeline.py path/to/app.apk \
+  --model .nativespecter/model.pt --out detector-output
+```
+
+`path-report.json` includes the model-selected malicious paths, source/sink
+descriptions, hop count, boundary channel, and static data-flow evidence.
+
+For research experiments, the trainer also uses class-weighted graph loss,
+validation-only threshold selection, early stopping, and reports accuracy,
+precision, recall, specificity, F1, balanced accuracy, confusion counts, the
+random seed, and model hyperparameters. The test set is evaluated only after
+the validation threshold and best checkpoint have been selected.
+
+Continual learning is resumable from the saved checkpoint. Place additional
+labeled APKs in a dataset with the same `Goodware`/`Malware` layout and run:
+
+```bash
+python scripts/train_pipeline.py \
+  --dataset new-labeled-dataset \
+  --resume research-run/model.pt \
+  --epochs 5 \
+  --output-dir research-run
+```
+
+On resume, `--epochs` means additional epochs. The model weights, optimizer
+state, encoder vocabulary, and cumulative epoch are restored. New categorical
+values use the checkpoint's unknown bucket, keeping the feature schema
+compatible across research rounds.

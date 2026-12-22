@@ -9,6 +9,7 @@ results/
 *-results/
 *-decoded/
 *-apk-fast/
+*-fast/
 .cache/
 .pytest_cache/
 cache/
@@ -16,4 +17,23 @@ caches/
 output/
 outputs/
 *.txt
+!nativespecter/data/flowdroid_sources_sinks.txt
 *.apk
+!tools/flowdroid/flowdroid.jar
+
+# Generated research data and model artifacts
+dataset_split*/
+research-run/
+research-run*/
+detector-output/
+ridmik-detection/
+*.pt
+*.pth
+*.ckpt
+**/analysis/
+**/modular/
+
+# Local-only folders (not pushed to GitHub)
+models/
+paper_content/
+META-INF/

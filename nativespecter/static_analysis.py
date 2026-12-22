@@ -6,7 +6,8 @@ obfuscation, missing debug information, or a partially recovered native graph.
 """
 
 import re
-from .evidence import classify_sink_data_flow
+from .evidence import (classify_sink_boundary, classify_sink_data_flow,
+                       classify_sink_device_egress, sink_semantics)
 
 
 LIFECYCLE = {
@@ -246,7 +247,8 @@ def analyze_java_features(functions, manifest=None, edges=None):
     }
 
 
-def resolve_jni_bridges(java_functions, native_functions, native_prefix="", method_evidence=None):
+def resolve_jni_bridges(java_functions, native_functions, native_prefix="", method_evidence=None,
+                        include_instruction_evidence=True):
     """Resolve conventional JNI, dynamic registration, and callbacks.
 
     The result contains both directions: Java-to-native entry points and
@@ -256,6 +258,40 @@ def resolve_jni_bridges(java_functions, native_functions, native_prefix="", meth
     native_by_name = {str(item.get("name", "")): item for item in native_functions or []
                       if isinstance(item, dict) and item.get("name")}
     java_items = [item if isinstance(item, dict) else {"name": item} for item in java_functions or []]
+    # One-time suffix index for the fallback lookup below.  Native names are
+    # prefixed ("libfoo.so:Java_..."), so a direct name lookup misses and the
+    # old code rescanned every native name with endswith() for every Java
+    # method -- O(len(java) * len(native)), which takes tens of minutes on
+    # apps with ~10^4-10^5 methods.  JNI export spellings contain neither
+    # ":" nor "/", so tail-after-last-separator == exported is equivalent
+    # to the old endswith(":" + exported) / endswith("/" + exported) test,
+    # and setdefault keeps the old first-match-in-insertion-order result.
+    #
+    # Radare2 (afllj) names defined symbols "sym.<name>" / "rsym.<name>" and
+    # imports "sym.imp.<name>", none of which is part of the ELF symbol name:
+    # a real JNI export arrives as "libfoo.so:sym.Java_..." while the lookup
+    # key is the bare "Java_...".  Strip the radare2 namespace for defined
+    # symbols only.  Imports go in a separate fallback index: an import stub
+    # in one library must never shadow the defined export in another, and a
+    # bridge ending at an import is weaker evidence (the implementation
+    # lives in whatever library defines the symbol).
+    native_by_suffix = {}
+    native_import_by_suffix = {}
+    for native_name, native_item in native_by_name.items():
+        tail = native_name.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+        is_import = (
+            tail.startswith(("sym.imp.", "imp."))
+            or bool(native_item.get("is_external"))
+        )
+        for prefix in ("sym.imp.", "imp.", "rsym.", "sym."):
+            if tail.startswith(prefix):
+                tail = tail[len(prefix):]
+                break
+        index = native_import_by_suffix if is_import else native_by_suffix
+        index.setdefault(tail, native_name)
+    java_by_name = {}
+    for item in java_items:
+        java_by_name.setdefault(item.get("name"), item)
     bridges, unresolved, registrations, callbacks, lookups = [], [], [], [], []
     for item in java_functions or []:
         name = item.get("name", item) if isinstance(item, dict) else item
@@ -265,45 +301,132 @@ def resolve_jni_bridges(java_functions, native_functions, native_prefix="", meth
         target = next((candidate for exported in exports
                        for candidate in (native_prefix + exported, exported)
                        if candidate in native_by_name), None)
+        target_is_import = False
         if not target:
-            target = next((native_name for exported in exports for native_name in native_by_name
-                           if native_name.endswith(":" + exported) or native_name.endswith("/" + exported)), None)
+            target = next((native_by_suffix[exported] for exported in exports
+                           if exported in native_by_suffix), None)
+        if not target:
+            target = next((native_import_by_suffix[exported] for exported in exports
+                           if exported in native_import_by_suffix), None)
+            target_is_import = target is not None
+        # Every Dalvik method has a synthesizable Java_... spelling, so a
+        # name alone is not JNI evidence.  Without a recovered native target,
+        # only a method actually declared `native` (is_native from DEX)
+        # earns an (unresolved) bridge; ordinary Java methods -- e.g. all
+        # methods of an APK with 0 native libraries -- must not each become
+        # a phantom bridge to "<unresolved-native>:Java_...".
+        if not target and not (isinstance(item, dict) and item.get("is_native")):
+            continue
         record = {"java": name, "jni_export": exports[0], "jni_export_variants": exports,
                   "parameter_mapping": _jni_parameter_mapping(name, item),
                   "resolution": "conventional_export", "direction": "java_to_native"}
         if target:
-            record.update({"native": target, "confidence": "high", "evidence": "Java_ name mapping"})
+            if target_is_import:
+                record.update({"native": target, "confidence": "medium",
+                               "evidence": "Java_ name mapping (imported symbol; definition in another library)"})
+            else:
+                record.update({"native": target, "confidence": "high", "evidence": "Java_ name mapping"})
             record["signature_validation"] = _validate_jni_native_signature(
                 native_by_name.get(target), record["parameter_mapping"])
             record["object_identity"] = _jni_object_identity(name, target, record["parameter_mapping"])
             bridges.append(record)
         else:
-            record.update({"confidence": "unresolved", "evidence": "native export not recovered"})
+            # Use the most specific (overload-mangled) spelling as the
+            # placeholder identity: the short spelling is shared by every
+            # overload, which would turn the placeholder into a hub edge
+            # joining overloads that were never recovered as one symbol.
+            unresolved_target = f"<unresolved-native>:{exports[-1]}"
+            record.update({
+                "native": unresolved_target,
+                "confidence": "unresolved",
+                "evidence": "native export not recovered",
+                "unresolved": True,
+            })
             unresolved.append(record)
+            # Keep an explicit bridge edge so candidate-path search can still
+            # traverse Java native methods whose JNI target was not recovered.
+            bridges.append(record)
     java_by_short = {}
     for item in java_items:
         owner, short = _java_method_parts(item.get("name"))
         java_by_short.setdefault(short, []).append((owner, item.get("name")))
 
+    # Lazily built suffix index for RegisterNatives target lookup below:
+    # suffix -> first native name (insertion order) ending in "_" + suffix
+    # or "::" + suffix.  Built only if a registration actually matches,
+    # replacing a full scan of every native name per registered method.
+    registration_suffix_index = None
+
+    def registration_target(short):
+        nonlocal registration_suffix_index
+        if registration_suffix_index is None:
+            registration_suffix_index = {}
+            # Defined symbols first so an import stub (sym.imp.*) in another
+            # library never shadows the real RegisterNatives target;
+            # setdefault keeps the first (defined) entry per suffix.
+            ordered_names = sorted(
+                native_by_name,
+                key=lambda n: bool(
+                    n.rsplit(":", 1)[-1].rsplit("/", 1)[-1].startswith(("sym.imp.", "imp."))
+                    or native_by_name[n].get("is_external")
+                ),
+            )
+            for native_name in ordered_names:
+                start = 0
+                while True:
+                    pos = native_name.find("_", start)
+                    if pos < 0:
+                        break
+                    registration_suffix_index.setdefault(
+                        native_name[pos + 1:], native_name)
+                    start = pos + 1
+                start = 0
+                while True:
+                    pos = native_name.find("::", start)
+                    if pos < 0:
+                        break
+                    registration_suffix_index.setdefault(
+                        native_name[pos + 2:], native_name)
+                    start = pos + 2
+        return registration_suffix_index.get(short)
+
     for item in native_functions or []:
         name = item.get("name", item) if isinstance(item, dict) else item
-        instructions = " ".join(str(value) for value in (item.get("instructions", []) if isinstance(item, dict) else []))
+        instructions = ""
+        if include_instruction_evidence and isinstance(item, dict):
+            instructions = " ".join(str(value) for value in item.get("instructions", []))
         native_text = f"{name} {instructions}"
         if "JNI_OnLoad" in str(name) or "JNI_OnLoad" in instructions:
             bridges.append({"native": name, "resolution": "registration_entrypoint",
                             "direction": "native_to_java", "confidence": "medium", "evidence": "JNI_OnLoad"})
-        if re.search(r"RegisterNatives|JNINativeMethod", native_text, re.IGNORECASE):
+        if include_instruction_evidence and re.search(r"RegisterNatives|JNINativeMethod", native_text, re.IGNORECASE):
             strings = re.findall(r'"([^"\n]+)"', instructions)
-            method_names = sorted({short for short in java_by_short if short in strings or re.search(r"\b" + re.escape(short) + r"\b", instructions)})
+            # Equivalent field-word match without compiling one regex per
+            # Java method short name and testing it against every short.
+            words = set(re.findall(r"[A-Za-z0-9_$]+", instructions))
+            method_names = sorted({short for short in set(strings) | words
+                                   if short in java_by_short})
+            registered_any = False
             for short in method_names:
-                for owner, java_name in java_by_short[short]:
-                    native_target = next((native_name for native_name in native_by_name
-                                          if native_name.endswith("_" + short) or native_name.endswith("::" + short)), None)
+                owners = java_by_short[short]
+                # A RegisterNatives entry can only target a method declared
+                # `native`.  Name-only matching would otherwise bridge every
+                # same-named method in every class.  When DEX metadata is
+                # present (is_native key), restrict to declared natives;
+                # legacy inputs without the key keep the old behaviour.
+                if any("is_native" in (java_by_name.get(java_name) or {})
+                       for _, java_name in owners):
+                    owners = [
+                        (owner, java_name) for owner, java_name in owners
+                        if (java_by_name.get(java_name) or {}).get("is_native")
+                    ]
+                for owner, java_name in owners:
+                    registered_any = True
+                    native_target = registration_target(short)
                     record = {"java": java_name, "native": native_target or name,
                               "registration_function": name, "method_name": short,
                               "parameter_mapping": _jni_parameter_mapping(java_name,
-                                                                            next((item for item in java_items
-                                                                                  if item.get("name") == java_name), {})),
+                                                                            java_by_name.get(java_name, {})),
                               "resolution": "dynamic_RegisterNatives", "direction": "java_to_native",
                               "evidence": "RegisterNatives/JNINativeMethod",
                               "confidence": "high" if native_target else "medium"}
@@ -313,17 +436,23 @@ def resolve_jni_bridges(java_functions, native_functions, native_prefix="", meth
                         native_by_name.get(record["native"]), record["parameter_mapping"])
                     registrations.append(record)
                     bridges.append(record)
-            if not method_names:
+            if not registered_any:
                 unresolved.append({"native": name, "resolution": "dynamic_RegisterNatives",
                                    "confidence": "unresolved", "evidence": "registration target not recovered"})
-        callback_patterns = re.findall(r"(?:Call(?:Static|Nonvirtual)?[A-Za-z]*Method|GetMethodID|GetStaticMethodID)\b[^\n]*", instructions, re.IGNORECASE)
+        callback_patterns = []
+        if include_instruction_evidence:
+            callback_patterns = re.findall(r"(?:Call(?:Static|Nonvirtual)?[A-Za-z]*Method|GetMethodID|GetStaticMethodID)\b[^\n]*", instructions, re.IGNORECASE)
         for callback_text in callback_patterns:
-            strings = re.findall(r'"([^"\n]+)"', callback_text)
+            strings = set(re.findall(r'"([^"\n]+)"', callback_text))
             candidates = [(owner, java_name) for short, values in java_by_short.items() if short in strings
                           for owner, java_name in values]
             record = {"native": name, "operation": callback_text, "direction": "native_to_java",
                       "resolution": "jni_callback_lookup", "java_candidates": [value for _, value in candidates],
-                      "confidence": "high" if candidates else "low", "evidence": "JNI method lookup/call"}
+                      # Short-name lookup cannot distinguish same-named
+                      # methods in different classes; only a unique
+                      # candidate earns high confidence.
+                      "confidence": "high" if len(candidates) == 1 else "medium" if candidates else "low",
+                      "evidence": "JNI method lookup/call"}
             callbacks.append(record)
             if candidates:
                 for _, java_name in candidates:
@@ -342,7 +471,7 @@ def resolve_jni_bridges(java_functions, native_functions, native_prefix="", meth
     return {"bridges": bridges, "unresolved": unresolved, "registrations": registrations,
             "callbacks": callbacks, "lookups": lookups,
             "object_identities": object_identities,
-            "statistics": {"resolved": len([b for b in bridges if b.get("java")]),
+            "statistics": {"resolved": len([b for b in bridges if b.get("java") and not b.get("unresolved")]),
                             "unresolved": len(unresolved), "registrations": len(registrations),
                             "callbacks": len(callbacks), "lookups": len(lookups),
                             "object_identities": len(object_identities)}}
@@ -371,7 +500,20 @@ def annotate_paths(paths):
         item = dict(path)
         nodes = item.get("nodes", [])
         bridges = [node for node in nodes if "jni" in _text(node)]
-        flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(item.get("sink", {}))
+        sink = item.get("sink", {})
+        flow_supported, flow_confidence, flow_reason = classify_sink_data_flow(sink)
+        semantic = sink_semantics(sink) or {}
+        leaves_app, channel = classify_sink_boundary(sink)
+        leaves_device, _ = classify_sink_device_egress(sink)
+        if semantic.get("role") == "connection_setup":
+            leaves_app = "unknown"
+            channel = "network_connection"
+        elif semantic.get("role") in {"internal_staging", "callback_or_result"}:
+            leaves_app = False
+            channel = semantic.get("channel", "internal")
+        elif semantic.get("role") in {"external_component_delivery", "external_delivery"}:
+            leaves_app = True if sink.get("target_exported") is True else "unknown"
+            channel = semantic.get("channel", "exported_broadcast_or_component")
         item["data_flow"] = {**item.get("data_flow", {}),
                               "data_flow_supported": flow_supported,
                               "flow_status": "static_candidate",
@@ -383,10 +525,19 @@ def annotate_paths(paths):
                                               ["source_to_sink_call_path",
                                                "sink_is_control_only"]),
                               "confidence": flow_confidence,
-                              "potential_exfiltration": flow_supported,
+                              "potential_exfiltration": leaves_device is True,
+                              "potential_staging": flow_supported and leaves_app is not True,
                               "propagation": "heuristic_call_route",
                               "source_to_sink_steps": max(0, len(nodes) - 1),
                               "argument_tracking": "not_available_without_ir"}
+        item["sink_semantics"] = semantic
+        item["boundary_evidence"] = {
+            **item.get("boundary_evidence", {}),
+            "data_leaves_app": leaves_app,
+            "data_leaves_device": leaves_device,
+            "channel": channel,
+            "boundary_state": "confirmed_target" if leaves_app is True else "capability_only",
+        }
         item["alias_analysis"] = {"mode": "symbol_identity_and_path_context",
                                    "aliases": [], "shared_path_nodes": nodes[1:-1],
                                    "jni_boundary_count": len(bridges),
