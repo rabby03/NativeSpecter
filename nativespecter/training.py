@@ -890,12 +890,49 @@ def _validate_training_features(analysis, sample_name):
         )
 
 
+def _delete_record_apk(record, split, reason):
+    """
+    Delete one dataset APK after its fate in this run is settled.
+
+    Returns True only when a file was actually removed. A failed removal
+    (e.g. permission error) is logged and reported as False; it must never
+    abort training. Records without an APK ``path`` (extracted-report
+    datasets) are never touched.
+    """
+    path = record.get("path") if isinstance(record, dict) else None
+    if not path:
+        return False
+    apk_path = Path(path)
+    try:
+        if not apk_path.is_file():
+            return False
+        size = apk_path.stat().st_size
+        apk_path.unlink()
+    except OSError as exc:
+        print(
+            f"[analysis {split}] could not delete {_record_name(record)}: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return False
+    print(
+        f"[analysis {split}] deleted APK {_record_name(record)} "
+        f"({size / (1024 * 1024):.1f} MiB freed; {reason})",
+        file=sys.stderr,
+        flush=True,
+    )
+    return True
+
+
 def prepare_analyses(
     records,
     split,
     cache_root,
     workers=None,
     max_paths=None,
+    delete_apks=False,
+    taint_enabled=False,
 ):
     """
     Prepare analysis records for model training.
@@ -909,8 +946,15 @@ def prepare_analyses(
     Training writes only the compact training view to ``training.json`` in
     that layout. The standalone analyzer
     remains responsible for producing complete canonical reports.
+
+    When ``delete_apks`` is true, each APK container is deleted (irreversibly)
+    as soon as its outcome is settled: after a cached ``training.json`` is
+    verified reusable, after a fresh ``training.json`` has been written, or
+    after analysis fails for any reason (including bad/corrupt ZIP files).
+    The persisted ``training.json`` is the reusable artifact afterwards.
     """
     analyses = []
+    deleted_apks = 0
 
     total = len(records)
     progress = _Progress(f"analysis {split}", total)
@@ -942,7 +986,9 @@ def prepare_analyses(
             except (OSError, UnicodeError, json.JSONDecodeError):
                 analysis = None
 
-            if _is_reusable_analysis(analysis):
+            if _is_reusable_analysis(analysis) and (
+                not taint_enabled or analysis.get("taint_enabled") is True
+            ):
                 analysis = _attach_dataset_metadata(
                     analysis,
                     record,
@@ -963,6 +1009,13 @@ def prepare_analyses(
 
                 else:
                     analyses.append(_analysis_reference(report, record))
+
+                    if delete_apks and _delete_record_apk(
+                        record,
+                        split,
+                        "already processed; cached training.json reused",
+                    ):
+                        deleted_apks += 1
 
                     progress.update(
                         f"reused {_record_name(record)}"
@@ -992,6 +1045,7 @@ def prepare_analyses(
                 # instead of accumulating GBs across the dataset.  The
                 # training.json written below is the reusable artifact.
                 cleanup_cache=True,
+                taint_enabled=taint_enabled,
             )
 
             if not isinstance(analysis, dict):
@@ -1036,6 +1090,13 @@ def prepare_analyses(
 
             analyses.append(_analysis_reference(target, record))
 
+            if delete_apks and _delete_record_apk(
+                record,
+                split,
+                "already processed; training.json written",
+            ):
+                deleted_apks += 1
+
             progress.update(
                 f"analyzed {_record_name(record)}"
             )
@@ -1049,9 +1110,24 @@ def prepare_analyses(
                 flush=True,
             )
 
+            if delete_apks and _delete_record_apk(
+                record,
+                split,
+                f"analysis failed: {type(exc).__name__}: {exc}",
+            ):
+                deleted_apks += 1
+
             progress.update(
                 f"skipped {_record_name(record)}"
             )
+
+    if delete_apks:
+        print(
+            f"[analysis {split}] deleted {deleted_apks} APK(s) "
+            f"out of {total} record(s)",
+            file=sys.stderr,
+            flush=True,
+        )
 
     return analyses
 
@@ -1212,6 +1288,8 @@ def train_behavior_model(
     resume=None,
     extracted=False,
     xaidroid=False,
+    delete_apks=False,
+    taint_enabled=False,
 ):
     torch.set_num_threads(cpu_threads)
     try:
@@ -1293,6 +1371,8 @@ def train_behavior_model(
             name: prepare_analyses(
                 items, name, output.parent,
                 workers=workers, max_paths=max_paths,
+                delete_apks=delete_apks,
+                taint_enabled=taint_enabled,
             )
             for name, items in splits.items()
         }
@@ -1526,6 +1606,7 @@ def train_behavior_model(
         "path_loss_weight": path_loss_weight,
         "class_weight": positive_weight,
         "memory_mode": "stream_one_apk_json_and_encoding",
+        "delete_apks": bool(delete_apks) and not extracted,
         "cpu_threads": cpu_threads,
     }
 

@@ -1529,6 +1529,7 @@ def candidate_source_sink_paths(
     require_data_exit=False,
     require_data_source=False,
     require_data_sink=False,
+    taint_enabled=False,
 ):
     """
     Discover directed candidate source-to-sink call paths.
@@ -1555,6 +1556,45 @@ def candidate_source_sink_paths(
         raise TypeError(
             "Expected LightweightCallGraph from build_call_graph()."
         )
+
+    if taint_enabled:
+        taint_graph = LightweightCallGraph()
+        for name, attrs in graph.nodes.items():
+            taint_graph.add_node(name, **attrs)
+        for caller, callee, attrs in graph.edges(data=True):
+            blocked = (
+                attrs.get("taint_blocked") is True
+                or attrs.get("barrier") is True
+                or attrs.get("taint_allowed") is False
+            )
+            if attrs.get("kind") == "jni_bridge":
+                byte_flow = attrs.get("byte_flow")
+                mapping = attrs.get("parameter_mapping") or {}
+                mapped_parameters = [
+                    parameter for parameter in mapping.get("parameters", [])
+                    if parameter.get("role") == "java_parameter"
+                ]
+                has_return = (mapping.get("return") or {}).get("descriptor") not in {
+                    None, "", "V",
+                }
+                blocked = blocked or (
+                    (isinstance(byte_flow, dict)
+                     and not byte_flow.get("signature_evidence", bool(mapping)))
+                    or (byte_flow is None and not mapping)
+                    or not (mapped_parameters or has_return)
+                )
+            transfer = attrs.get("value_transfer")
+            if isinstance(transfer, dict):
+                blocked = blocked or (
+                    transfer.get("data_flow_supported") is False
+                    or transfer.get("taint_reachable") is False
+                    or transfer.get("taint_allowed") is False
+                )
+            elif transfer is False:
+                blocked = True
+            if not blocked:
+                taint_graph.add_edge(caller, callee, **attrs)
+        graph = taint_graph
 
     findings = [
         finding

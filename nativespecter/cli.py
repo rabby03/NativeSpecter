@@ -193,6 +193,11 @@ def build_parser():
         help="Maximum call-context hops per candidate path",
     )
     p.add_argument(
+        "--taint-enabled",
+        action="store_true",
+        help="Filter source/sink paths using taint-flow edges",
+    )
+    p.add_argument(
         "--set-label",
         choices=[
             "benign",
@@ -314,6 +319,7 @@ def command_analyze(args):
             else getattr(args, "max_paths")
         ),
         "path_cutoff": getattr(args, "path_cutoff", None),
+        "taint_enabled": getattr(args, "taint_enabled", False),
         "compress": getattr(args, "gzip", False),
     }
 

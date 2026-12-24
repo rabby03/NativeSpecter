@@ -27,6 +27,7 @@ ANALYSIS_FIELDS = frozenset({
     "findings",
     "candidate_paths",
     "detection_paths",
+    "taint_enabled",
 })
 
 # Path fields read by the encoder, evidence scoring, or path supervision.
@@ -46,6 +47,8 @@ PATH_FIELDS = frozenset({
     "malicious",
     "label",
     "annotation",
+    "tainted",
+    "taint_status",
 })
 
 # Endpoint fields used to identify and score source/sink records.

@@ -59,6 +59,11 @@ def main():
         help="Optional maximum candidate paths per APK (default: unlimited)",
     )
     parser.add_argument(
+        "--taint-enabled",
+        action="store_true",
+        help="Filter training source/sink paths using taint-flow edges",
+    )
+    parser.add_argument(
         "--limit-per-class",
         type=int,
         default=None,
@@ -85,6 +90,15 @@ def main():
             "malware classification together with malicious-path detection"
         ),
     )
+    parser.add_argument(
+        "--delete-apks",
+        action="store_true",
+        help=(
+            "Irreversibly delete each APK container as soon as it is settled "
+            "in this run: after its training.json is reused/written, or after "
+            "analysis fails for any reason (including bad/corrupt ZIP files)"
+        ),
+    )
 
     args = parser.parse_args()
 
@@ -100,6 +114,8 @@ def main():
         resume=args.resume,
         extracted=args.extracted,
         xaidroid=args.xaidroid,
+        delete_apks=args.delete_apks,
+        taint_enabled=args.taint_enabled,
     )
 
     print(json.dumps(metadata, indent=2))

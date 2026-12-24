@@ -430,12 +430,13 @@ def _build_source_sink_view(paths, candidate_graph):
 class _CandidateSearchGraph:
     """Adjacency-only graph used exclusively for source/sink reachability."""
 
-    __slots__ = ("nodes", "successors", "predecessors")
+    __slots__ = ("nodes", "successors", "predecessors", "taint_allowed")
 
     def __init__(self):
         self.nodes = set()
         self.successors = defaultdict(set)
         self.predecessors = defaultdict(set)
+        self.taint_allowed = {}
 
     def add_node(self, name):
         if name:
@@ -443,7 +444,7 @@ class _CandidateSearchGraph:
             if name:
                 self.nodes.add(name)
 
-    def add_edge(self, caller, callee):
+    def add_edge(self, caller, callee, taint_allowed=True):
         if not caller or not callee:
             return
         caller = str(caller).strip()
@@ -453,12 +454,57 @@ class _CandidateSearchGraph:
         self.nodes.update((caller, callee))
         self.successors[caller].add(callee)
         self.predecessors[callee].add(caller)
+        self.taint_allowed[(caller, callee)] = bool(taint_allowed)
 
     def __contains__(self, name):
         return str(name).strip() in self.nodes
 
 
-def _build_candidate_search_graph(functions, edges):
+def _edge_allows_taint(edge):
+    """Return whether an edge may transfer a tainted value.
+
+    Existing call graphs do not carry argument-level flow for every call, so
+    an unspecified transfer is conservatively allowed. Explicit negative
+    transfer evidence is the barrier used by taint mode.
+    """
+
+    if not isinstance(edge, dict):
+        return False
+
+    if edge.get("kind") == "jni_bridge":
+        byte_flow = edge.get("byte_flow")
+        if not isinstance(byte_flow, dict):
+            return False
+        if not byte_flow.get("signature_evidence"):
+            return False
+        if not (
+            byte_flow.get("mapped_parameter_count", 0) > 0
+            or byte_flow.get("return_transfer")
+            or byte_flow.get("return_descriptor") not in {None, "V", ""}
+        ):
+            return False
+
+    for key in ("taint_allowed", "taint_enabled", "value_transfer"):
+        if key not in edge:
+            continue
+        value = edge[key]
+        if isinstance(value, dict):
+            if value.get("data_flow_supported") is False:
+                return False
+            if value.get("taint_reachable") is False:
+                return False
+            if value.get("taint_allowed") is False:
+                return False
+        elif value is False:
+            return False
+
+    if edge.get("taint_blocked") is True or edge.get("barrier") is True:
+        return False
+
+    return True
+
+
+def _build_candidate_search_graph(functions, edges, taint_enabled=False):
     """Build a source/sink search view from caller-to-callee call edges.
 
     The canonical graph points from callers to callees.  A source and sink
@@ -489,8 +535,11 @@ def _build_candidate_search_graph(functions, edges):
         callee = edge.get("callee", edge.get("to"))
         if not caller or not callee:
             continue
-        graph.add_edge(caller, callee)
-        graph.add_edge(callee, caller)
+        taint_allowed = _edge_allows_taint(edge) if taint_enabled else True
+        if not taint_allowed:
+            continue
+        graph.add_edge(caller, callee, taint_allowed=True)
+        graph.add_edge(callee, caller, taint_allowed=True)
 
     return graph
 
@@ -632,7 +681,9 @@ def _unique_source_sink_paths(paths):
     return result
 
 
-def _one_minimal_path_per_pair(graph, findings, cutoff=None, max_paths=None):
+def _one_minimal_path_per_pair(
+    graph, findings, cutoff=None, max_paths=None, taint_enabled=False,
+):
     """Find one deterministic shortest route for each source/sink pair."""
     if max_paths is not None and max_paths <= 0:
         return []
@@ -804,6 +855,10 @@ def _one_minimal_path_per_pair(graph, findings, cutoff=None, max_paths=None):
                 "evidence_level": "heuristic" if flow_supported else "limited",
                 "evidence_reason": flow_reason,
                 "warning": "Static candidate based on call-context reachability; this does not establish byte-level data flow.",
+                **({
+                    "tainted": True,
+                    "taint_status": "tainted_path_candidate",
+                } if taint_enabled else {}),
             })
             if max_paths is not None and len(results) >= max_paths:
                 return results
@@ -893,6 +948,7 @@ def _graph_views(
     components=None,
     cutoff=None,
     max_paths=None,
+    taint_enabled=False,
 ):
     """Build or load all graph/path views for one normalized analysis.
 
@@ -903,7 +959,7 @@ def _graph_views(
     derived graph JSON on every analysis.
     """
     cache_payload = {
-        "version": "graph-cache-v7-paths-only-derived-rebuilt",
+        "version": "graph-cache-v8-taint-filtered-paths",
         "functions": functions,
         "edges": edges,
         "findings": findings,
@@ -912,6 +968,7 @@ def _graph_views(
         "components": components or [],
         "cutoff": cutoff,
         "max_paths": max_paths,
+        "taint_enabled": bool(taint_enabled),
     }
     cache_path = Path(cache_root) / "graphs" / f"{_cache_key(cache_payload)}.json"
     cached = _read_cache(cache_path)
@@ -920,13 +977,16 @@ def _graph_views(
     if cache_hit:
         paths = cached["candidate_paths"]
     else:
-        graph = _build_candidate_search_graph(functions, edges)
+        graph = _build_candidate_search_graph(
+            functions, edges, taint_enabled=taint_enabled,
+        )
         paths = _unique_source_sink_paths(
             _one_minimal_path_per_pair(
                 graph,
                 findings,
                 cutoff=cutoff,
                 max_paths=max_paths,
+                taint_enabled=taint_enabled,
             )
         )
         paths = enrich_paths(
@@ -994,6 +1054,7 @@ def analyze_library(
     compress=False,
     build_graph_views=True,
     cleanup_cache=False,
+    taint_enabled=False,
 ):
     binary_path = Path(binary_path).resolve()
     output_dir = Path(output_dir).resolve()
@@ -1067,6 +1128,7 @@ def analyze_library(
             binary_path.name,
             cutoff=path_cutoff,
             max_paths=max_paths,
+            taint_enabled=taint_enabled,
         )
     else:
         # The APK pipeline merges only this library's functions/edges/
@@ -1106,6 +1168,7 @@ def analyze_library(
     result = {
         "schema_version": "0.3",
         "input": str(binary_path),
+        "taint_enabled": bool(taint_enabled),
         "backend": native_data.get("backend", "radare2") if native_data else "radare2",
         "native_backend": native_data.get("native_backend", "radare2") if native_data else "radare2",
         "native_backend_error": native_error,
@@ -1141,6 +1204,9 @@ def analyze_library(
                 for f in findings
             ),
             "candidate_path_count": len(paths),
+            "taint_path_count": sum(
+                bool(path.get("tainted")) for path in paths
+            ),
             "timings_seconds": {
                 **timings,
                 "total": round(
@@ -1200,6 +1266,7 @@ def analyze_apk(
     write_reports=True,
     compress=False,
     cleanup_cache=False,
+    taint_enabled=False,
 ):
     apk_path = Path(apk_path).resolve()
     output_dir = Path(output_dir).resolve()
@@ -1383,6 +1450,7 @@ def analyze_apk(
             abi=abi,
             build_graph_views=False,
             cleanup_cache=cleanup_cache,
+            taint_enabled=taint_enabled,
         )
 
         progress("native", f"finished {part_name}/{library_name}")
@@ -1555,6 +1623,7 @@ def analyze_apk(
         components=java_data.get("manifest", {}).get("components", []),
         cutoff=path_cutoff,
         max_paths=max_paths,
+        taint_enabled=taint_enabled,
     )
     paths = graph_views["candidate_paths"]
     detection_paths = graph_views["detection_paths"]
@@ -1582,6 +1651,7 @@ def analyze_apk(
     result = {
         "schema_version": "0.3",
         "input": str(apk_path),
+        "taint_enabled": bool(taint_enabled),
         "backend": "androguard_plus_radare2",
         "native_backend": sorted({
             report.get("native_backend", "capstone_raw")
@@ -1628,6 +1698,9 @@ def analyze_apk(
                 for f in findings
             ),
             "candidate_path_count": len(paths),
+            "taint_path_count": sum(
+                bool(path.get("tainted")) for path in paths
+            ),
             "timings_seconds": {
                 **timings,
                 "total": round(

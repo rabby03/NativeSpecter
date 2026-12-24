@@ -484,12 +484,31 @@ def bridge_edges(jni_result):
             continue
         direction = item.get("direction", "java_to_native")
         caller, callee = (item["native"], item["java"]) if direction == "native_to_java" else (item["java"], item["native"])
+        mapping = item.get("parameter_mapping") or {}
+        mapped_parameters = [
+            parameter for parameter in mapping.get("parameters", [])
+            if parameter.get("role") == "java_parameter"
+        ]
+        value_transfer = item.get("value_transfer")
+        byte_flow = {
+            "kind": "jni_parameter_or_return",
+            "direction": direction,
+            "mapped_parameter_count": len(mapped_parameters),
+            "mapped_parameters": mapped_parameters,
+            "return_descriptor": (mapping.get("return") or {}).get("descriptor"),
+            "return_transfer": bool(
+                isinstance(value_transfer, dict)
+                and value_transfer.get("return_token")
+            ),
+            "signature_evidence": bool(mapping),
+        }
         edges.append({"caller": caller, "callee": callee, "kind": "jni_bridge",
                       "direction": direction, "resolution": item["resolution"],
                       "confidence": item["confidence"], "evidence": item["evidence"],
-                      "parameter_mapping": item.get("parameter_mapping", {}),
+                      "parameter_mapping": mapping,
                       "object_identity": item.get("object_identity", []),
-                      "value_transfer": item.get("value_transfer")})
+                      "value_transfer": value_transfer,
+                      "byte_flow": byte_flow})
     return edges
 
 

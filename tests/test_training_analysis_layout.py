@@ -160,6 +160,92 @@ def test_analysis_tree_without_apks_is_detected_and_discovered(tmp_path):
     }
 
 
+def test_delete_apks_removes_cached_apk(tmp_path, monkeypatch):
+    record = _record(tmp_path)
+    _write_report(_analysis_path(tmp_path, "train", record))
+    monkeypatch.setattr("nativespecter.training.analyze_apk", _fail_if_called)
+
+    analyses = prepare_analyses(
+        [record], "train", tmp_path, delete_apks=True
+    )
+
+    assert len(analyses) == 1
+    assert not record["path"].exists()
+
+
+def test_apk_kept_by_default_when_cached(tmp_path, monkeypatch):
+    record = _record(tmp_path)
+    _write_report(_analysis_path(tmp_path, "train", record))
+    monkeypatch.setattr("nativespecter.training.analyze_apk", _fail_if_called)
+
+    analyses = prepare_analyses([record], "train", tmp_path)
+
+    assert len(analyses) == 1
+    assert record["path"].exists()
+
+
+def test_delete_apks_removes_freshly_analyzed_apk(tmp_path, monkeypatch):
+    record = _record(tmp_path)
+
+    def fake_analyze(*args, **kwargs):
+        return _analysis(), None
+
+    monkeypatch.setattr("nativespecter.training.analyze_apk", fake_analyze)
+
+    analyses = prepare_analyses(
+        [record], "train", tmp_path, delete_apks=True
+    )
+
+    assert len(analyses) == 1
+    assert not record["path"].exists()
+
+
+def test_delete_apks_removes_bad_zip_apk(tmp_path, monkeypatch):
+    record = _record(tmp_path)
+
+    def fake_analyze(*args, **kwargs):
+        raise ValueError("Not a valid APK/container ZIP: sample.apk")
+
+    monkeypatch.setattr("nativespecter.training.analyze_apk", fake_analyze)
+
+    analyses = prepare_analyses(
+        [record], "train", tmp_path, delete_apks=True
+    )
+
+    assert analyses == []
+    assert not record["path"].exists()
+
+
+def test_delete_apks_removes_apk_on_any_analysis_failure(tmp_path, monkeypatch):
+    record = _record(tmp_path)
+
+    def fake_analyze(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("nativespecter.training.analyze_apk", fake_analyze)
+
+    analyses = prepare_analyses(
+        [record], "train", tmp_path, delete_apks=True
+    )
+
+    assert analyses == []
+    assert not record["path"].exists()
+
+
+def test_failed_apk_kept_by_default(tmp_path, monkeypatch):
+    record = _record(tmp_path)
+
+    def fake_analyze(*args, **kwargs):
+        raise ValueError("Not a valid APK/container ZIP: sample.apk")
+
+    monkeypatch.setattr("nativespecter.training.analyze_apk", fake_analyze)
+
+    analyses = prepare_analyses([record], "train", tmp_path)
+
+    assert analyses == []
+    assert record["path"].exists()
+
+
 def test_split_only_analysis_tree_is_discovered_without_class_dirs(tmp_path):
     root = tmp_path / "analyses"
     for split in ("train", "validation", "test"):

@@ -238,12 +238,13 @@ def has_analysis_reports(root):
     return False
 
 
-def _run_analysis_with_timeout(apk, destination, label, max_paths, path_cutoff, timeout, workers):
+def _run_analysis_with_timeout(apk, destination, label, max_paths, path_cutoff, timeout, workers, taint_enabled=False):
     if timeout <= 0:
         return analyze_apk(
             apk, destination, sample_label=label,
             max_paths=max_paths, path_cutoff=path_cutoff, workers=workers,
             cleanup_cache=True,
+            taint_enabled=taint_enabled,
         )
 
     def alarm_handler(_signum, _frame):
@@ -256,6 +257,7 @@ def _run_analysis_with_timeout(apk, destination, label, max_paths, path_cutoff, 
             apk, destination, sample_label=label,
             max_paths=max_paths, path_cutoff=path_cutoff, workers=workers,
             cleanup_cache=True,
+            taint_enabled=taint_enabled,
         )
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
@@ -263,7 +265,8 @@ def _run_analysis_with_timeout(apk, destination, label, max_paths, path_cutoff, 
 
 
 def prepare_split(source, split, analysis_root, limit, max_paths, path_cutoff, ghidra,
-                  selected=None, timeout=0, workers=8, no_apk=False):
+                  selected=None, timeout=0, workers=8, no_apk=False,
+                  taint_enabled=False):
     if no_apk:
         cached = cached_split_records(analysis_root, split, limit)
         if cached:
@@ -298,6 +301,7 @@ def prepare_split(source, split, analysis_root, limit, max_paths, path_cutoff, g
                 "size": source_stat.st_size,
                 "mtime_ns": source_stat.st_mtime_ns,
                 "sha256": digest.hexdigest(),
+                "taint_enabled": bool(taint_enabled),
             }
             cached = None
             if analysis_path.is_file() and cache_meta_path.is_file():
@@ -310,7 +314,8 @@ def prepare_split(source, split, analysis_root, limit, max_paths, path_cutoff, g
                 if analysis_path.is_file():
                     print(f"[refresh] stale analysis: {apk}")
                 _, analysis_path = _run_analysis_with_timeout(
-                    apk, destination, label, max_paths, path_cutoff, timeout, workers,
+                    apk, destination, label, max_paths, path_cutoff, timeout,
+                    workers, taint_enabled=taint_enabled,
                 )
                 cache_meta_path.write_text(json.dumps(fingerprint, indent=2) + "\n", encoding="utf-8")
             analysis = load_analysis(analysis_path)
@@ -460,6 +465,10 @@ def main():
     )
     parser.add_argument("--path-cutoff", type=int, default=None)
     parser.add_argument(
+        "--taint-enabled", action="store_true",
+        help="Filter training source/sink paths using taint-flow edges",
+    )
+    parser.add_argument(
         "--sample-timeout", type=float, default=180,
         help="maximum seconds per APK analysis (default: 180); 0 disables timeout",
     )
@@ -554,25 +563,30 @@ def main():
     train = prepare_split(
         train_root, "train", *train_prepare_args, train_items, args.sample_timeout,
         args.analysis_workers, no_apk=args.no_apk,
+        taint_enabled=args.taint_enabled,
     )
     if not train:
         raise SystemExit("No training analyses were produced")
     validation = prepare_split(
         dataset / "validation", "validation", *validation_prepare_args, validation_items,
         args.sample_timeout, args.analysis_workers, no_apk=args.no_apk,
+        taint_enabled=args.taint_enabled,
     ) if has_splits and (dataset / "validation").is_dir() else (
         prepare_split(
             dataset, "validation", *validation_prepare_args, validation_items,
             args.sample_timeout, args.analysis_workers, no_apk=args.no_apk,
+            taint_enabled=args.taint_enabled,
         ) if validation_items or args.no_apk else []
     )
     test = prepare_split(
         dataset / "test", "test", *test_prepare_args, test_items,
         args.sample_timeout, args.analysis_workers, no_apk=args.no_apk,
+        taint_enabled=args.taint_enabled,
     ) if has_splits and (dataset / "test").is_dir() else (
         prepare_split(
             dataset, "test", *test_prepare_args, test_items,
             args.sample_timeout, args.analysis_workers, no_apk=args.no_apk,
+            taint_enabled=args.taint_enabled,
         ) if test_items or args.no_apk else []
     )
     replay_count = 0
